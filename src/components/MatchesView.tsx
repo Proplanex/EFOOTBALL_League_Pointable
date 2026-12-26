@@ -1,20 +1,39 @@
-import { useMemo, useState } from 'react';
-import { Search, Trophy } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Lock, Search, Trophy } from 'lucide-react';
 import { MatchCard } from './MatchCard';
 import { formatDhakaDateLabel } from '../lib/dhakaTime';
+import { getLeagueProgress } from '../lib/registration';
 import type { MatchStatus, Team, TournamentSnapshot } from '../types/tournament';
 
 interface MatchesViewProps {
   snapshot: TournamentSnapshot;
   teamsById: Map<string, Team>;
+  initialMode?: 'schedule' | 'knockout';
 }
 
-export function MatchesView({ snapshot, teamsById }: MatchesViewProps) {
-  const [viewMode, setViewMode] = useState<'schedule' | 'knockout'>('schedule');
+export function MatchesView({
+  snapshot,
+  teamsById,
+  initialMode = 'schedule',
+}: MatchesViewProps) {
+  const isLeagueOnly = snapshot.settings.championMode === 'LEAGUE_ONLY';
+  const [viewMode, setViewMode] = useState<'schedule' | 'knockout'>(
+    isLeagueOnly ? 'schedule' : initialMode,
+  );
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | MatchStatus>('ALL');
   const [teamFilter, setTeamFilter] = useState<string>('ALL');
   const [dateFilter, setDateFilter] = useState<string>('ALL');
+
+  useEffect(() => {
+    if (isLeagueOnly) {
+      setViewMode('schedule');
+    } else if (initialMode) {
+      setViewMode(initialMode);
+    }
+  }, [initialMode, isLeagueOnly]);
+
+  const progress = getLeagueProgress(snapshot);
 
   const uniqueDates = useMemo(() => {
     const set = new Set<string>();
@@ -61,39 +80,63 @@ export function MatchesView({ snapshot, teamsById }: MatchesViewProps) {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-3xl sm:text-4xl font-bold text-white tracking-tight">
-            Matches &amp; Fixtures
+            {viewMode === 'knockout' ? 'Knockout Stage' : 'Matches & Fixtures'}
           </h1>
           <p className="text-sm text-slate-400 mt-1">
             Normalized Asia/Dhaka schedule (YYYY-MM-DD) · {snapshot.matches.length} total fixtures
           </p>
         </div>
 
-        <div className="inline-flex items-center p-1 rounded-lg bg-[#0B1120] border border-white/10">
-          <button
-            onClick={() => setViewMode('schedule')}
-            className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-              viewMode === 'schedule'
-                ? 'bg-[#00F0FF] text-[#050811]'
-                : 'text-slate-300 hover:text-white'
-            }`}
-          >
-            League Schedule
-          </button>
-          <button
-            onClick={() => setViewMode('knockout')}
-            className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-              viewMode === 'knockout'
-                ? 'bg-[#F5B700] text-[#050811]'
-                : 'text-slate-300 hover:text-white'
-            }`}
-          >
-            Knockout Bracket
-          </button>
-        </div>
+        {!isLeagueOnly && (
+          <div className="inline-flex items-center p-1 rounded-lg bg-[#0B1120] border border-white/10">
+            <button
+              onClick={() => setViewMode('schedule')}
+              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                viewMode === 'schedule'
+                  ? 'bg-[#00F0FF] text-[#050811]'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              League Schedule
+            </button>
+            <button
+              onClick={() => setViewMode('knockout')}
+              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                viewMode === 'knockout'
+                  ? 'bg-[#F5B700] text-[#050811]'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              Knockout Bracket
+            </button>
+          </div>
+        )}
       </header>
 
-      {viewMode === 'knockout' ? (
+      {viewMode === 'knockout' && !isLeagueOnly ? (
         <section className="space-y-6">
+          <div className="glass-panel rounded-xl border border-white/[0.08] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 font-mono-tabular">
+              {!progress.allCompleted && (
+                <Lock className="h-4 w-4 text-[#F5B700]" aria-hidden="true" />
+              )}
+              <span className={progress.allCompleted ? 'text-emerald-400 font-semibold' : 'text-[#F5B700] font-semibold'}>
+                {progress.allCompleted ? 'UNLOCKED' : 'LOCKED'}
+              </span>
+              <span className="text-slate-400">
+                · {progress.completed} / {progress.total} League Matches Completed
+              </span>
+            </div>
+            <div className="w-full sm:w-48 h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+              <div
+                className={`h-full rounded-full ${progress.allCompleted ? 'bg-[#F5B700]' : 'bg-[#00F0FF]'}`}
+                style={{
+                  width: `${progress.total > 0 ? Math.round((progress.completed / progress.total) * 100) : 0}%`,
+                }}
+              />
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-center">
             <div className="space-y-4">
               <h2 className="font-display text-xl font-bold text-[#00F0FF]">
@@ -101,7 +144,8 @@ export function MatchesView({ snapshot, teamsById }: MatchesViewProps) {
               </h2>
               {sfMatches.length === 0 ? (
                 <div className="glass-panel rounded-xl border border-white/[0.08] p-8 text-center text-sm text-slate-400">
-                  Semi-Finals (SF-1 &amp; SF-2) are locked until generated by the Tournament Admin from the top-4 standings.
+                  Semi-Finals (SF-1 &amp; SF-2) are locked until all league matches finish and the
+                  Tournament Admin generates the bracket.
                 </div>
               ) : (
                 sfMatches.map((m) => <MatchCard key={m.matchId} match={m} teamsById={teamsById} />)
@@ -117,7 +161,8 @@ export function MatchesView({ snapshot, teamsById }: MatchesViewProps) {
                 <MatchCard match={finalMatch} teamsById={teamsById} />
               ) : (
                 <div className="glass-panel rounded-xl border border-[#F5B700]/25 p-8 text-center text-sm text-slate-400">
-                  The Grand Final unlocks automatically once both SF-1 and SF-2 have completed scores.
+                  The Grand Final unlocks automatically once both SF-1 and SF-2 have completed
+                  non-tied scores.
                 </div>
               )}
             </div>

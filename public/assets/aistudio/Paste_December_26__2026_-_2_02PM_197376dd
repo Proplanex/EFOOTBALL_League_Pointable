@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title><?= tournamentName ?></title>
+  <?!= include('Styles'); ?>
+</head>
+<body>
+  <div id="globalLoader" class="loader-bar hidden"></div>
+  <div id="toastBox" class="toast hidden"></div>
+
+  <!-- TOP NAVIGATION -->
+  <nav class="navbar">
+    <div class="brand" onclick="navigateTo('public', 'sec-overview')">
+      <img id="navLogoImg" class="hidden" alt="Logo">
+      <div id="navLogoFallback" class="brand-fallback">eF</div>
+      <div>
+        <div id="navTournamentName" class="brand-title"><?= tournamentName ?></div>
+        <div style="font-size: 0.72rem; color: var(--text-muted);">MASTER LEAGUE SYSTEM • ASIA/DHAKA</div>
+      </div>
+    </div>
+
+    <div class="nav-links" id="mainNavLinks">
+      <button class="nav-btn active" onclick="navigateTo('public', 'sec-overview')">Home</button>
+      <button class="nav-btn" onclick="navigateTo('public', 'sec-standings')">Points Table</button>
+      <button id="navKnockoutBtn" class="nav-btn" onclick="navigateTo('public', 'sec-knockout')">Knockout</button>
+      <button class="nav-btn" onclick="navigateTo('public', 'sec-matches')">Matches</button>
+      <button class="nav-btn" onclick="navigateTo('public', 'sec-rules')">Rules</button>
+      <button class="nav-btn" onclick="navigateTo('history')">👑 Champions</button>
+      <button id="navRegisterBtn" class="nav-btn nav-btn-gold hidden" onclick="navigateTo('register')">📝 Register Now</button>
+      <button id="navPlayerDashBtn" class="nav-btn hidden" onclick="navigateTo('player')">My Team</button>
+      <button id="navAdminDashBtn" class="nav-btn hidden" onclick="navigateTo('admin')">Admin Panel</button>
+      <button id="navLoginBtn" class="nav-btn nav-btn-primary" onclick="navigateTo('login')">Login</button>
+      <button id="navLogoutBtn" class="nav-btn nav-btn-danger hidden" onclick="handleLogout()">Logout</button>
+    </div>
+  </nav>
+
+  <!-- =========================================================
+1. PUBLIC DASHBOARD VIEW (NO LOGIN REQUIRED)
+  ========================================================= -->
+  <main id="view-public" class="container">
+    <!-- A. Tournament Overview Cards -->
+    <section id="sec-overview" class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Total Teams</div>
+        <div id="kpiTeams" class="kpi-value">0</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Total Matches</div>
+        <div id="kpiTotalMatches" class="kpi-value">0</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Matches Played</div>
+        <div id="kpiPlayed" class="kpi-value">0</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Total Goals</div>
+        <div id="kpiGoals" class="kpi-value">0</div>
+      </div>
+      <div class="kpi-card" style="border-left-color: var(--accent);">
+        <div class="kpi-label">League 1st Place Holder</div>
+        <div id="kpiLeader" class="kpi-value highlight">TBD</div> 
+      </div>
+    </section>
+
+    <!-- B. League Leader / Semi-Final / Final / Champion Showcase Card -->
+    <section id="showcaseContainer"></section>
+
+    <!-- B2. PUBLIC REGISTRATION PORTAL BANNER WITH LIVE COUNTDOWN TIMER -->
+    <section id="homeRegistrationBanner" class="reg-hero-banner hidden">
+      <div class="reg-hero-left">
+        <span id="homeRegStatusPill" class="badge-pill" style="background: rgba(255,215,0,0.2); border-color: var(--gold); color: var(--gold);">
+          🔥 NEXT SEASON REGISTRATION
+        </span>
+        <h2 id="homeRegTitle" style="font-size: 1.35rem; color: var(--gold); margin: 0.25rem 0;">
+          Tournament Registration Portal
+        </h2>
+        <p id="homeRegSubtitle" style="font-size: 0.85rem; color: var(--text-main);">
+          Secure your club slot before the deadline!
+        </p>
+      </div>
+
+      <div class="reg-hero-right">
+        <div class="reg-countdown-wrap">
+          <div id="homeRegTimerLabel" style="font-size: 0.72rem; color: var(--accent); font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 0.35rem;">
+            TIME REMAINING
+          </div>
+          <div class="reg-countdown-boxes">
+            <div class="cd-box"><span id="cdDays">00</span><small>DAYS</small></div>
+            <div class="cd-box"><span id="cdHours">00</span><small>HRS</small></div>
+            <div class="cd-box"><span id="cdMins">00</span><small>MIN</small></div>
+            <div class="cd-box"><span id="cdSecs">00</span><small>SEC</small></div>
+          </div>
+        </div>
+        <button id="homeRegActionBtn" class="btn nav-btn-gold" style="padding: 0.75rem 1.35rem; font-size: 1rem;" onclick="navigateTo('register')">
+          📝 Register Now
+        </button>
+      </div>
+    </section>
+
+    <!-- C. Premier League-Style Points Table -->
+    <section id="sec-standings" class="glass-card" style="margin-bottom: 1.5rem;">
+      <div class="section-header">
+        <h2 class="section-title">🏆 League Standings</h2>
+        <span id="leagueFormatBadge" style="font-size: 0.78rem; color: var(--text-muted);">Priority: PTS &rarr; GD &rarr; GF</span>
+      </div>
+      <div class="table-responsive">
+        <table class="pl-table">
+          <thead>
+            <tr>
+              <th>Pos</th>
+              <th>Club</th>
+              <th>Player Name</th>
+              <th>MP</th>
+              <th>W</th>
+              <th>D</th>
+              <th>L</th>
+              <th>GF</th>
+              <th>GA</th>
+              <th>GD</th>
+              <th>PTS</th>
+            </tr>
+          </thead>
+          <tbody id="pointsTableBody">
+            <tr><td colspan="11" style="padding: 1.5rem; color: var(--text-muted);">Loading standings...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- C2. KNOCKOUT STAGE (SEMI-FINALS & GRAND FINAL) -->
+    <section id="sec-knockout" class="glass-card" style="margin-bottom: 1.5rem;">
+      <div class="section-header">
+        <h2 class="section-title">⚔️ Knockout Stage • Semi-Finals & Grand Final</h2>
+        <span id="knockoutGateBadge" style="font-size: 0.78rem; color: var(--accent);"></span>
+      </div>
+      <div id="publicKnockoutBracket" class="bracket-grid"></div>
+    </section>
+
+    <!-- D. Match Schedule (Live, Tomorrow, Yesterday) -->
+    <section id="sec-matches" class="matches-grid-3">
+      <!-- 1. LIVE MATCHES -->
+      <div class="glass-card">
+        <div class="section-header">
+          <h3 class="section-title" style="color: var(--success);">● Live Matches</h3>
+          <span style="font-size: 0.72rem; color: var(--text-muted);">Auto-refresh 15s</span>
+        </div>
+        <div id="publicLiveMatches"></div>
+      </div>
+
+      <!-- 2. TOMORROW'S MATCHES -->
+      <div class="glass-card">
+        <div class="section-header">
+          <h3 class="section-title">📅 Tomorrow's Matches</h3>
+          <span id="tomorrowDateBadge" style="font-size: 0.75rem; color: var(--text-muted);"></span>
+        </div>
+        <div id="publicTomorrowMatches"></div>
+      </div>
+
+      <!-- 3. YESTERDAY'S RESULTS -->
+      <div class="glass-card">
+        <div class="section-header">
+          <h3 class="section-title">✅ Yesterday's Results</h3>
+          <span id="yesterdayDateBadge" style="font-size: 0.75rem; color: var(--text-muted);"></span>
+        </div>
+        <div id="publicYesterdayResults"></div>
+      </div>
+    </section>
+
+    <!-- E. Tournament Rules & Regulations -->
+    <section id="sec-rules" class="glass-card" style="margin-top: 1.5rem;">
+      <div class="section-header">
+        <h2 class="section-title">📜 Tournament Rules & Regulations</h2>
+      </div>
+      <div id="publicRulesList"></div>
+    </section>
+  </main>
+
+  <!-- =========================================================
+1B. PUBLIC TEAM REGISTRATION PORTAL (9 FIELDS + LIVE PREVIEWS)
+  ========================================================= -->
+  <section id="view-register" class="container hidden">
+    <div class="glass-card" style="max-width: 720px; margin: 1.5rem auto; border-color: var(--gold);">
+      <div class="section-header">
+        <h2 id="pubRegTitle" class="section-title" style="color: var(--gold);">📝 Tournament Registration Portal</h2>
+        <span id="pubRegWindowBadge" class="badge-pill"></span>
+      </div>
+      <p id="pubRegWindowNote" style="font-size: 0.86rem; color: var(--text-muted); margin-bottom: 1.1rem;"></p>
+
+      <form id="publicSelfRegForm" onsubmit="handlePublicSelfRegister(event)">
+        <div class="form-grid">
+          <!-- 1. Player Name* -->
+          <div class="form-group">
+            <label>1. Player Name *</label>
+            <input type="text" id="pubRegPlayerName" required placeholder="e.g. Aras Raihan">
+          </div>
+
+          <!-- 2. Club Name* -->
+          <div class="form-group">
+            <label>2. Club Name *</label>
+            <input type="text" id="pubRegClubName" required placeholder="e.g. Liverpool">
+          </div>
+
+          <!-- 3. User ID* -->
+          <div class="form-group">
+            <label>3. User ID (Your Login Username) *</label>
+            <input type="text" id="pubRegUserId" required placeholder="e.g. liverpool_aras">
+          </div>
+
+          <!-- 4. Password* -->
+          <div class="form-group">
+            <label>4. Password (Your Login Password) *</label>
+            <input type="password" id="pubRegPassword" required minlength="4" placeholder="Min 4 characters">
+          </div>
+
+          <!-- 5. Payment Type (Bkash / Cash)* -->
+          <div class="form-group">
+            <label>5. Payment Type (Bkash / Cash) *</label>
+            <select id="pubRegPaymentType" required onchange="handlePaymentTypeChange()">
+              <option value="">-- Select Payment Type --</option>
+              <option value="Bkash">Bkash</option>
+              <option value="Cash">Cash</option>
+            </select>
+          </div>
+
+          <!-- 6. Conditional Field: Transaction ID (if Bkash) OR Provided Name (if Cash) -->
+          <div class="form-group hidden" id="pubRegPaymentRefGroup">
+            <label id="pubRegPaymentRefLabel">6. Transaction ID *</label>
+            <input type="text" id="pubRegPaymentRef" required placeholder="Enter Bkash Transaction ID">
+          </div>
+
+          <!-- 7. Mobile Number* -->
+          <div class="form-group">
+            <label>7. Mobile Number *</label>
+            <input type="tel" id="pubRegMobileNumber" required placeholder="e.g. 017XXXXXXXX">
+          </div>
+
+          <!-- 8. Player Photo (Show Preview) -->
+          <div class="form-group">
+            <label>8. Player Photo (Preview)</label>
+            <div style="display: flex; align-items: center; gap: 0.7rem;">
+              <img id="pubRegPlayerPreview" class="reg-photo-preview" alt="Player Preview">
+              <input type="file" id="pubRegPlayerPhoto" accept="image/*" style="flex: 1;" onchange="previewSelectedImage(this, 'pubRegPlayerPreview')">
+            </div>
+          </div>
+
+          <!-- 9. Club Photo (Show Preview) -->
+          <div class="form-group">
+            <label>9. Club Photo / Logo (Preview)</label>
+            <div style="display: flex; align-items: center; gap: 0.7rem;">
+              <img id="pubRegClubPreview" class="reg-photo-preview" alt="Club Preview">
+              <input type="file" id="pubRegClubPhoto" accept="image/*" style="flex: 1;" onchange="previewSelectedImage(this, 'pubRegClubPreview')">
+            </div>
+          </div>
+        </div>
+
+        <div style="display: flex; gap: 0.75rem; margin-top: 1.3rem; flex-wrap: wrap;">
+          <button id="btnSubmitPublicReg" type="submit" class="btn btn-primary" style="flex: 1;">Submit Registration & Create Login</button>
+          <button type="button" class="btn btn-danger" onclick="navigateTo('public')">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- =========================================================
+1C. CHAMPIONS HISTORY HALL OF FAME VIEW
+  ========================================================= -->
+  <section id="view-history" class="container hidden">
+    <div class="glass-card" style="border-color: var(--gold);">
+      <div class="section-header">
+        <h2 class="section-title" style="color: var(--gold);">👑 League Champions History • Hall of Fame</h2>
+        <button class="btn btn-primary btn-sm" onclick="navigateTo('public')">← Back to Dashboard</button>
+      </div>
+      <p style="font-size: 0.86rem; color: var(--text-muted); margin-bottom: 1.25rem;">
+        Permanent Hall of Fame archive stored in Google Drive ("Hall of Fame" folder) by Tournament Name.
+      </p>
+      <div id="championsHistoryGrid" class="history-grid"></div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+2. LOGIN VIEW (TEAM & ADMINISTRATOR)
+  ========================================================= -->
+  <section id="view-login" class="container hidden">
+    <div class="glass-card" style="max-width: 440px; margin: 2.5rem auto;">
+      <div class="section-header">
+        <h2 class="section-title">🔐 System Authentication</h2>
+      </div>
+      <p style="font-size: 0.86rem; color: var(--text-muted); margin-bottom: 1.1rem;">
+        Sign in with your registered User ID and Password.
+      </p>
+      <form id="loginForm" onsubmit="handleLoginSubmit(event)">
+        <div class="form-group" style="margin-bottom: 0.9rem;">
+          <label for="loginUserId">User ID</label>
+          <input type="text" id="loginUserId" required placeholder="Enter User ID">
+        </div>
+        <div class="form-group" style="margin-bottom: 1.2rem;">
+          <label for="loginPassword">Password</label>
+          <input type="password" id="loginPassword" required placeholder="Enter Password">
+        </div>
+        <button type="submit" class="btn btn-primary" style="width: 100%;">Access Dashboard</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- =========================================================
+3. TEAM / PLAYER DASHBOARD VIEW
+  ========================================================= -->
+  <section id="view-player" class="container hidden">
+    <div id="playerWelcomeCard" class="showcase-card"></div>
+
+    <div class="matches-grid-3">
+      <!-- Live Matches & One-Time Score Submission -->
+      <div class="glass-card">
+        <div class="section-header">
+          <h3 class="section-title" style="color: var(--success);">⚡ My Live Matches</h3>
+        </div>
+        <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.85rem;">
+          Submit final scores for active LIVE matches. Results lock permanently after submission.
+        </p>
+        <div id="playerLiveMatches"></div>
+      </div>
+
+      <!-- Upcoming Matches - Next 7 Days -->
+      <div class="glass-card">
+        <div class="section-header">
+          <h3 class="section-title">🗓 Upcoming (Next 7 Days)</h3>
+        </div>
+        <div id="playerUpcomingMatches"></div>
+      </div>
+
+      <!-- Previous Matches (Strictly Read-Only) -->
+      <div class="glass-card">
+        <div class="section-header">
+          <h3 class="section-title">🔒 Previous Results</h3>
+        </div>
+        <div id="playerPreviousMatches"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+4. ADMINISTRATOR DASHBOARD VIEW
+  ========================================================= -->
+  <section id="view-admin" class="container hidden">
+    <div class="section-header">
+      <h2 class="section-title">🛡️ Administrator Control Center</h2>
+      <button class="btn btn-primary btn-sm" onclick="loadAdminDashboard()">Refresh Data</button>
+    </div>
+
+    <div class="sub-tabs">
+      <button class="sub-tab-btn active" onclick="switchAdminTab('admin-tab-teams', this)">Team Registration</button>
+      <button class="sub-tab-btn" onclick="switchAdminTab('admin-tab-users', this)">User Management</button>
+      <button class="sub-tab-btn" onclick="switchAdminTab('admin-tab-fixtures', this)">Fixture Management</button>
+      <button class="sub-tab-btn" onclick="switchAdminTab('admin-tab-results', this)">Match Results</button>
+      <button class="sub-tab-btn" onclick="switchAdminTab('admin-tab-rules', this)">Rules Management</button>
+      <button class="sub-tab-btn" onclick="switchAdminTab('admin-tab-settings', this)">Settings</button>
+    </div>
+
+    <!-- TAB 1: TEAM REGISTRATION -->
+    <div id="admin-tab-teams" class="admin-tab-panel">
+      <div class="glass-card" style="margin-bottom: 1.25rem;">
+        <h3 class="section-title" style="margin-bottom: 1rem;">Register New Team</h3>
+        <form id="teamRegForm" onsubmit="handleRegisterTeam(event)">
+          <div class="form-grid">
+            <div class="form-group">
+              <label>Player Name *</label>
+              <input type="text" id="regPlayerName" required placeholder="e.g. Aras Raihan">
+            </div>
+            <div class="form-group">
+              <label>Club Name *</label>
+              <input type="text" id="regClubName" required placeholder="e.g. Liverpool">
+            </div>
+            <div class="form-group">
+              <label>Unique User ID *</label>
+              <input type="text" id="regUserId" required placeholder="e.g. liverpool_aras">
+            </div>
+            <div class="form-group">
+              <label>Initial Password *</label>
+              <input type="password" id="regPassword" required minlength="4" placeholder="Min 4 characters">
+            </div>
+            <div class="form-group">
+              <label>Player Photo (Auto Background Removal)</label>
+              <input type="file" id="regPlayerPhoto" accept="image/*">
+            </div>
+            <div class="form-group">
+              <label>Club Logo (Google Drive)</label>
+              <input type="file" id="regClubPhoto" accept="image/*">
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary" style="margin-top: 1rem;">Register Team & Create Account</button>
+        </form>
+      </div>
+
+      <div class="glass-card">
+        <h3 class="section-title" style="margin-bottom: 0.85rem;">Registered Teams</h3>
+        <div class="table-responsive">
+          <table class="pl-table">
+            <thead>
+              <tr>
+                <th>Team ID</th>
+                <th>Club</th>
+                <th>Player Name</th>
+                <th>User ID</th>
+                <th>Mobile</th>
+                <th>Payment</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="adminTeamsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: USER MANAGEMENT -->
+    <div id="admin-tab-users" class="admin-tab-panel hidden">
+      <div class="glass-card" style="margin-bottom: 1.25rem;">
+        <h3 class="section-title" style="margin-bottom: 1rem;">Add Administrator / User Account</h3>
+        <form id="addUserForm" onsubmit="handleAdminAddUser(event)">
+          <div class="form-grid">
+            <div class="form-group">
+              <label>User ID (Immutable once created) *</label>
+              <input type="text" id="newAccountUserId" required>
+            </div>
+            <div class="form-group">
+              <label>Password *</label>
+              <input type="password" id="newAccountPassword" required minlength="4">
+            </div>
+            <div class="form-group">
+              <label>Role *</label>
+              <select id="newAccountRole" onchange="toggleTeamSelectForUser()">
+                <option value="ADMIN">ADMIN</option>
+                <option value="TEAM">TEAM</option>
+              </select>
+            </div>
+            <div class="form-group hidden" id="newAccountTeamGroup">
+              <label>Assign Team ID *</label>
+              <select id="newAccountTeamId"></select>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary" style="margin-top: 1rem;">Create User</button>
+        </form>
+      </div>
+
+      <!-- Edit User Record Card -->
+      <div id="editUserCard" class="glass-card hidden" style="margin-bottom: 1.25rem; border-color: var(--accent);">
+        <div class="section-header">
+          <h3 class="section-title">✏️ Edit User & Team Record</h3>
+          <button type="button" class="btn btn-danger btn-sm" onclick="closeEditUserCard()">Cancel</button>
+        </div>
+        <form id="editUserForm" onsubmit="handleSaveEditedUser(event)">
+          <div class="form-grid">
+            <div class="form-group">
+              <label>User ID (Immutable)</label>
+              <input type="text" id="editUserIdField" disabled>
+            </div>
+            <div class="form-group">
+              <label>Role</label>
+              <select id="editUserRoleField" onchange="toggleEditUserTeamFields()">
+                <option value="TEAM">TEAM</option>
+                <option value="ADMIN">ADMIN</option>
+              </select>
+            </div>
+            <div class="form-group" id="editUserTeamIdGroup">
+              <label>Assigned Team</label>
+              <select id="editUserTeamIdField"></select>
+            </div>
+            <div class="form-group" id="editUserClubGroup">
+              <label>Club Name</label>
+              <input type="text" id="editUserClubField" placeholder="Correct Club Name">
+            </div>
+            <div class="form-group" id="editUserPlayerGroup">
+              <label>Player Name</label>
+              <input type="text" id="editUserPlayerField" placeholder="Correct Player Name">
+            </div>
+            <div class="form-group" id="editUserPlayerPhotoGroup">
+              <label>Update Player Photo (Auto Background Removal)</label>
+              <div style="display: flex; align-items: center; gap: 0.6rem;">
+                <img id="editUserPlayerPhotoPreview" class="club-mini-logo" alt="Player">
+                <input type="file" id="editUserPlayerPhoto" accept="image/*" style="flex: 1;">
+              </div>
+            </div>
+            <div class="form-group" id="editUserClubPhotoGroup">
+              <label>Update Club Logo</label>
+              <div style="display: flex; align-items: center; gap: 0.6rem;">
+                <img id="editUserClubPhotoPreview" class="club-mini-logo" alt="Club">
+                <input type="file" id="editUserClubPhoto" accept="image/*" style="flex: 1;">
+              </div>
+            </div>
+            <div class="form-group">
+              <label>Account Status</label>
+              <select id="editUserStatusField">
+                <option value="ACTIVE">ACTIVE</option>
+                <option value="DELETED">DELETED</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>New Password (Leave blank to keep current)</label>
+              <input type="password" id="editUserNewPwdField" minlength="4" placeholder="Optional new password">
+            </div>
+          </div>
+          <button type="submit" class="btn btn-success" style="margin-top: 1rem;">Save Record Corrections</button>
+        </form>
+      </div>
+
+      <div class="glass-card">
+        <h3 class="section-title" style="margin-bottom: 0.85rem;">System Users</h3>
+        <div class="table-responsive">
+          <table class="pl-table">
+            <thead>
+              <tr>
+                <th>User ID</th>
+                <th>Team ID</th>
+                <th>Club / Player</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th>Last Login</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="adminUsersTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: FIXTURE MANAGEMENT -->
+    <div id="admin-tab-fixtures" class="admin-tab-panel hidden">
+      <!-- Automatic Round-Robin Fixture Generator -->
+      <div class="glass-card" style="margin-bottom: 1.25rem; border-color: var(--accent);">
+        <div class="section-header">
+          <h3 class="section-title">⚡ Automatic Fixture Generator (Round-Robin)</h3>
+          <span id="autoFixtureSummaryBadge" style="font-size: 0.78rem; color: var(--accent);"></span>
+        </div>
+        <p style="font-size: 0.84rem; color: var(--text-muted); margin-bottom: 1rem;">
+          Select the Start Date, End Date, and how many times each team faces every opponent. The system ensures a team will not play the same opponent twice on the same day.
+        </p>
+        <form id="autoFixtureForm" onsubmit="handleGenerateAutoFixtures(event)">
+          <div class="form-grid">
+            <div class="form-group">
+              <label>1. Start Date *</label>
+              <select id="autoStartDate" required onchange="updateAutoFixturePreview()"></select>
+            </div>
+            <div class="form-group">
+              <label>2. End Date *</label>
+              <select id="autoEndDate" required onchange="updateAutoFixturePreview()"></select>
+            </div>
+            <div class="form-group">
+              <label>3. Play Per Team (Matches vs Each Opponent) *</label>
+              <select id="autoPlayPerTeam" required onchange="updateAutoFixturePreview()">
+                <option value="1">1 (Single Round-Robin — Face each team once)</option>
+                <option value="2" selected>2 (Double Round-Robin — Face each team twice)</option>
+                <option value="3">3 (Triple Round-Robin — Face each team 3 times)</option>
+              </select>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-success" style="margin-top: 1rem;">Generate Complete Fixture</button>
+        </form>
+      </div>
+
+      <!-- Gated Knockout Bracket Generator -->
+      <div id="adminKnockoutCard" class="glass-card" style="margin-bottom: 1.25rem; border-color: var(--gold);">
+        <div class="section-header">
+          <h3 class="section-title" style="color: var(--gold);">🏆 Knockout Stage Generator (Semi-Finals & Final)</h3>
+          <span id="adminKnockoutGateStatus" style="font-size: 0.8rem; font-weight: 700;"></span>
+        </div>
+        <p style="font-size: 0.84rem; color: var(--text-muted); margin-bottom: 1rem;">
+          Semi-Finals unlock once <strong>all League Matches are Completed</strong>. Top 4 teams from the Points Table qualify.
+        </p>
+        <div class="form-grid" style="align-items: end;">
+          <div class="form-group">
+            <label>Semi-Final Pairing Format</label>
+            <select id="sfPairingFormat">
+              <option value="1v3_2v4">SF-1: L1 vs L3 &nbsp;|&nbsp; SF-2: L2 vs L4</option>
+              <option value="1v4_2v3">SF-1: L1 vs L4 &nbsp;|&nbsp; SF-2: L2 vs L3</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Knockout Match Date</label>
+            <input type="date" id="knockoutMatchDate">
+          </div>
+          <div class="form-group">
+            <button id="btnGenerateSemiFinals" type="button" class="btn btn-primary" onclick="handleGenerateSemiFinals()">
+              Generate Semi-Finals (Top 4)
+            </button>
+          </div>
+          <div class="form-group">
+            <button id="btnGenerateGrandFinal" type="button" class="btn btn-success" onclick="handleGenerateGrandFinal()">
+              Generate Grand Final
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Create Single Match Manually -->
+      <div class="glass-card" style="margin-bottom: 1.25rem;">
+        <h3 class="section-title" style="margin-bottom: 1rem;">Create Single Match Manually</h3>
+        <form id="createFixtureForm" onsubmit="handleCreateFixture(event)">
+          <div class="form-grid">
+            <div class="form-group">
+              <label>Match Date (Asia/Dhaka) *</label>
+              <input type="date" id="fixDate" required>
+            </div>
+            <div class="form-group">
+              <label>Home Team *</label>
+              <select id="fixHomeTeam" required></select>
+            </div>
+            <div class="form-group">
+              <label>Away Team *</label>
+              <select id="fixAwayTeam" required></select>
+            </div>
+            <div class="form-group">
+              <label>Initial Status *</label>
+              <select id="fixStatus">
+                <option value="Upcoming">Upcoming</option>
+                <option value="Live">Live</option>
+                <option value="Completed">Completed</option>
+              </select>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary" style="margin-top: 1rem;">Schedule Single Match</button>
+        </form>
+      </div>
+
+      <div class="glass-card">
+        <h3 class="section-title" style="margin-bottom: 0.85rem;">All Fixtures</h3>
+        <div class="table-responsive">
+          <table class="pl-table">
+            <thead>
+              <tr>
+                <th>Match ID</th>
+                <th>Date</th>
+                <th>Home Team</th>
+                <th>Away Team</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="adminFixturesTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 4: MATCH RESULT MANAGEMENT -->
+    <div id="admin-tab-results" class="admin-tab-panel hidden">
+      <div class="glass-card">
+        <div class="section-header">
+          <h3 class="section-title">Match Results & Score Overrides</h3>
+          <select id="adminResultFilter" onchange="renderAdminResultsTable()" style="width: auto;">
+            <option value="ALL">All Matches</option>
+            <option value="Live">Live Only</option>
+            <option value="Upcoming">Upcoming Only</option>
+            <option value="Completed">Completed Only</option>
+          </select>
+        </div>
+        <div class="table-responsive">
+          <table class="pl-table">
+            <thead>
+              <tr>
+                <th>Match ID</th>
+                <th>Date</th>
+                <th>Fixture</th>
+                <th>Home Score</th>
+                <th>Away Score</th>
+                <th>Status</th>
+                <th>Submitted By</th>
+                <th>Save</th>
+              </tr>
+            </thead>
+            <tbody id="adminResultsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 5: RULES MANAGEMENT -->
+    <div id="admin-tab-rules" class="admin-tab-panel hidden">
+      <div class="glass-card" style="margin-bottom: 1.25rem;">
+        <h3 class="section-title" style="margin-bottom: 1rem;">Add Tournament Rule</h3>
+        <form id="addRuleForm" onsubmit="handleAdminAddRule(event)">
+          <div class="form-grid">
+            <div class="form-group">
+              <label>Rule Title *</label>
+              <input type="text" id="ruleTitleInput" required placeholder="e.g. Match Duration & Settings">
+            </div>
+            <div class="form-group">
+              <label>Display Order *</label>
+              <input type="number" id="ruleOrderInput" value="1" min="1" required>
+            </div>
+            <div class="form-group">
+              <label>Status *</label>
+              <select id="ruleStatusInput">
+                <option value="ENABLED">ENABLED</option>
+                <option value="DISABLED">DISABLED</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group" style="margin-top: 0.85rem;">
+            <label>Rule Description *</label>
+            <textarea id="ruleDescInput" rows="3" required placeholder="Enter detailed rule description..."></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary" style="margin-top: 1rem;">Save Rule</button>
+        </form>
+      </div>
+
+      <div class="glass-card">
+        <h3 class="section-title" style="margin-bottom: 0.85rem;">Manage Existing Rules</h3>
+        <div id="adminRulesContainer"></div>
+      </div>
+    </div>
+
+    <!-- TAB 6: TOURNAMENT SETTINGS -->
+    <div id="admin-tab-settings" class="admin-tab-panel hidden">
+      <div class="glass-card" style="max-width: 680px;">
+        <h3 class="section-title" style="margin-bottom: 1rem;">Tournament Configuration</h3>
+        <form id="settingsForm" onsubmit="handleSaveSettings(event)">
+          <div class="form-grid">
+            <div class="form-group">
+              <label>Tournament Name (Also names Hall of Fame photos) *</label>
+              <input type="text" id="setTournamentName" required>
+            </div>
+            <div class="form-group">
+              <label>Tournament Format *</label>
+              <select id="setTournamentFormat">
+                <option value="KNOCKOUT">2. With Semi-Final & Grand Final</option>
+                <option value="LEAGUE_ONLY">1. League Point Table Only (1st Place = Champion)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Start Date</label>
+              <input type="date" id="setStartDate">
+            </div>
+            <div class="form-group">
+              <label>Tournament Status</label>
+              <select id="setStatus">
+                <option value="ONGOING">ONGOING</option>
+                <option value="COMPLETED">COMPLETED</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Final Match ID (For Knockout Mode)</label>
+              <select id="setFinalMatchId">
+                <option value="">-- Not Set Yet --</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Upload New Tournament Logo</label>
+              <input type="file" id="setLogoFile" accept="image/*">
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary" style="margin-top: 1.1rem;">Update Settings & Sync Hall of Fame</button>
+        </form>
+      </div>
+
+      <!-- Registration Portal Activation & Date-Range Control -->
+      <div class="glass-card" style="max-width: 680px; margin-top: 1.25rem; border-color: var(--accent);">
+        <div class="section-header">
+          <h3 class="section-title">📝 Registration Portal Control (Date-Range Validation)</h3>
+          <span id="adminRegLiveStatusBadge" style="font-size: 0.8rem; font-weight: 700;"></span>
+        </div>
+        <form onsubmit="handleAdminSaveRegistrationConfig(event)">
+          <div class="form-grid">
+            <div class="form-group">
+              <label>Registration Button Status *</label>
+              <select id="adminRegActiveSelect">
+                <option value="FALSE">DISABLED (Hidden)</option>
+                <option value="TRUE">ACTIVE (Open Within Date Range)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Next Tournament / Season Title *</label>
+              <input type="text" id="adminRegSeasonTitle" placeholder="e.g. E-Football Super League Season 2">
+            </div>
+            <div class="form-group">
+              <label>Registration Start Date & Time (Asia/Dhaka) *</label>
+              <input type="datetime-local" id="adminRegStartInput">
+            </div>
+            <div class="form-group">
+              <label>Registration End Date & Time (Asia/Dhaka) *</label>
+              <input type="datetime-local" id="adminRegEndInput">
+            </div>
+          </div>
+          <button type="submit" class="btn btn-success" style="margin-top: 1rem;">Activate / Save Registration Window</button>
+        </form>
+      </div>
+
+      <!-- Archive Current Champion into Hall of Fame Folder -->
+      <div class="glass-card" style="max-width: 680px; margin-top: 1.25rem; border-color: var(--gold);">
+        <div class="section-header">
+          <h3 class="section-title" style="color: var(--gold);">👑 Archive Champion to "Hall of Fame" Folder</h3>
+        </div>
+        <p style="font-size: 0.84rem; color: var(--text-muted); margin-bottom: 0.9rem;">
+          Copies the Champion's Player Photo & Club Logo into the Google Drive <strong>"Hall of Fame"</strong> folder named after the Tournament Name so they remain preserved even after you delete all users.
+        </p>
+        <div class="form-grid" style="align-items: end;">
+          <div class="form-group">
+            <label>Tournament / Edition Label</label>
+            <input type="text" id="archiveSeasonLabelInput" placeholder="e.g. E-Football Super League">
+          </div>
+          <div class="form-group">
+            <button type="button" class="btn btn-primary" onclick="handleArchiveChampionToHistory()">Save Champion to Hall of Fame</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Client-side AI Background Removal for Player Cutout Portraits -->
+  <script type="module">
+    import { removeBackground } from 'https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.4.5/+esm';
+    window.imglyRemoveBackground = removeBackground;
+  </script>
+
+  <?!= include('Scripts'); ?>
+</body>
+</html>

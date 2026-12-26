@@ -40,9 +40,8 @@ export function MyTeamView({
         <div className="space-y-2">
           <h1 className="font-display text-3xl font-bold text-white">Player Dashboard</h1>
           <p className="text-sm text-slate-300 leading-relaxed">
-            Sign in with your Google account to manage your club profile, view your standing, and
-            submit locked match scores (0–99). Auth sessions stay strictly in memory and clear on
-            logout or browser close.
+            Sign in to manage your club profile, view your standing, and submit locked match scores
+            (0–99). Auth sessions stay strictly in memory and clear on logout or browser close.
           </p>
         </div>
         <button
@@ -51,13 +50,18 @@ export function MyTeamView({
           className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#00F0FF] px-6 py-3 text-sm font-semibold text-[#050811] hover:bg-[#4DF5FF] transition-colors disabled:opacity-60 cursor-pointer"
         >
           <LogIn className="h-4 w-4" aria-hidden="true" />
-          {authLoading ? 'Signing in...' : 'Sign In with Google'}
+          {authLoading ? 'Signing in...' : 'Sign In'}
         </button>
       </div>
     );
   }
 
-  const myTeam = snapshot.teams.find((t) => t.ownerUserId === profile.uid) ?? null;
+  const myTeam =
+    snapshot.teams.find(
+      (t) =>
+        t.ownerUserId === profile.uid ||
+        (profile.linkedTeamId !== null && t.teamId === profile.linkedTeamId),
+    ) ?? null;
   const unclaimedTeams = snapshot.teams.filter((t) => !t.ownerUserId);
 
   const handleClaim = async (e: React.FormEvent) => {

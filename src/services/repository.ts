@@ -1,8 +1,15 @@
 import { authFetch } from '../lib/firebase';
+import {
+  isSupabaseConfigured,
+  supabaseTournamentRepository,
+} from './supabaseRepository';
 import type {
   ChampionMode,
   MatchStage,
   MatchStatus,
+  PairingFormat,
+  PaymentType,
+  PortalUserRow,
   TournamentSnapshot,
   TournamentStatus,
   UserProfile,
@@ -19,6 +26,35 @@ export interface LinkTeamPayload {
   playerPhotoUrl?: string;
 }
 
+export interface RegisterTeamPayload {
+  playerName: string;
+  clubName: string;
+  accountId: string;
+  pin: string;
+  mobileNumber: string;
+  paymentType: PaymentType;
+  paymentRef: string;
+  clubPhotoUrl: string;
+  playerPhotoUrl: string;
+  clubColor?: string;
+}
+
+export interface SaveAccountPayload {
+  accountId: string;
+  role: 'ADMIN' | 'TEAM';
+  teamId?: string | null;
+  pin?: string;
+  isActive?: boolean;
+  clubName?: string;
+  playerName?: string;
+  mobileNumber?: string;
+  paymentType?: string;
+  paymentRef?: string;
+  clubPhotoUrl?: string;
+  playerPhotoUrl?: string;
+  teamStatus?: string;
+}
+
 export interface SaveMatchPayload {
   matchId?: string;
   stage: MatchStage;
@@ -30,6 +66,7 @@ export interface SaveMatchPayload {
   homeScore: number | null;
   awayScore: number | null;
   matchStatus: MatchStatus;
+  submittedBy?: string | null;
   isLocked?: boolean;
 }
 
@@ -41,32 +78,66 @@ export interface GenerateFixturesPayload {
   replaceLeague: boolean;
 }
 
+export interface SaveRulePayload {
+  id?: number | null;
+  displayOrder: number;
+  category: string;
+  title: string;
+  body: string;
+  status: 'ENABLED' | 'DISABLED';
+}
+
+export interface UpdateSettingsPayload {
+  tournamentName?: string;
+  seasonLabel?: string;
+  championMode?: ChampionMode;
+  tournamentStatus?: TournamentStatus;
+  finalMatchId?: string | null;
+  startDate?: string | null;
+  giftNote?: string;
+  adminName?: string;
+  registrationOpensAt?: string;
+  regActive?: boolean;
+  regSeasonTitle?: string;
+  regStart?: string | null;
+  regEnd?: string | null;
+}
+
+export interface HallOfFamePayload {
+  seasonLabel: string;
+  clubName: string;
+  playerName: string;
+  runnerUpClub?: string;
+  runnerUpPlayer?: string;
+  photoUrl?: string;
+  clubPhotoUrl?: string;
+  runnerUpPhotoUrl?: string;
+  runnerUpClubPhotoUrl?: string;
+  scoreline?: string;
+  notes?: string;
+}
+
 export interface TournamentRepository {
   getSnapshot(): Promise<TournamentSnapshot>;
   getProfile(): Promise<UserProfile>;
   linkTeam(payload: LinkTeamPayload): Promise<void>;
+  registerPublicTeam(payload: RegisterTeamPayload): Promise<{ teamId: string; accountId: string }>;
+  listPortalAccounts(): Promise<PortalUserRow[]>;
+  adminRegisterTeam(payload: RegisterTeamPayload): Promise<{ teamId: string; accountId: string }>;
+  savePortalAccount(payload: SaveAccountPayload): Promise<void>;
+  deletePortalAccount(accountId: string): Promise<void>;
   submitScore(matchId: string, homeScore: number, awayScore: number): Promise<void>;
   saveMatch(payload: SaveMatchPayload): Promise<void>;
   deleteMatch(matchId: string): Promise<void>;
   generateFixtures(payload: GenerateFixturesPayload): Promise<{ createdCount: number }>;
-  generateSemiFinals(matchDate: string): Promise<void>;
+  generateSemiFinals(matchDate: string, pairingFormat?: PairingFormat): Promise<void>;
   generateGrandFinal(matchDate: string): Promise<void>;
-  updateSettings(payload: {
-    championMode?: ChampionMode;
-    tournamentStatus?: TournamentStatus;
-    giftNote?: string;
-    registrationOpensAt?: string;
-  }): Promise<void>;
-  addHallOfFame(payload: {
-    seasonLabel: string;
-    clubName: string;
-    playerName: string;
-    runnerUpClub?: string;
-    runnerUpPlayer?: string;
-    photoUrl?: string;
-    scoreline?: string;
-    notes?: string;
-  }): Promise<void>;
+  saveRule(payload: SaveRulePayload): Promise<void>;
+  deleteRule(id: number): Promise<void>;
+  updateSettings(payload: UpdateSettingsPayload): Promise<void>;
+  addHallOfFame(payload: HallOfFamePayload): Promise<void>;
+  updateHallOfFame(id: number, payload: Partial<HallOfFamePayload>): Promise<void>;
+  deleteHallOfFame(id: number): Promise<void>;
   subscribe(onUpdate: () => void): () => void;
 }
 
@@ -79,7 +150,7 @@ async function parseError(res: Response, fallback: string): Promise<string> {
   }
 }
 
-export const apiTournamentRepository: TournamentRepository = {
+const expressCloudSqlRepository: TournamentRepository = {
   async getSnapshot(): Promise<TournamentSnapshot> {
     const res = await fetch('/api/tournament', { cache: 'no-store' });
     if (!res.ok) throw new Error(await parseError(res, 'Failed to load tournament data.'));
@@ -98,6 +169,26 @@ export const apiTournamentRepository: TournamentRepository = {
       body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error(await parseError(res, 'Failed to save team link.'));
+  },
+
+  async registerPublicTeam(): Promise<{ teamId: string; accountId: string }> {
+    throw new Error('Public UID registration requires Supabase backend (migration 005).');
+  },
+
+  async listPortalAccounts(): Promise<PortalUserRow[]> {
+    return [];
+  },
+
+  async adminRegisterTeam(): Promise<{ teamId: string; accountId: string }> {
+    throw new Error('Admin team UID registration requires Supabase backend (migration 005).');
+  },
+
+  async savePortalAccount(): Promise<void> {
+    throw new Error('Portal user management requires Supabase backend (migration 005).');
+  },
+
+  async deletePortalAccount(): Promise<void> {
+    throw new Error('Portal user management requires Supabase backend (migration 005).');
   },
 
   async submitScore(matchId: string, homeScore: number, awayScore: number): Promise<void> {
@@ -148,7 +239,15 @@ export const apiTournamentRepository: TournamentRepository = {
     if (!res.ok) throw new Error(await parseError(res, 'Failed to generate Grand Final.'));
   },
 
-  async updateSettings(payload): Promise<void> {
+  async saveRule(): Promise<void> {
+    throw new Error('Rules editing requires Supabase backend (migration 005).');
+  },
+
+  async deleteRule(): Promise<void> {
+    throw new Error('Rules editing requires Supabase backend (migration 005).');
+  },
+
+  async updateSettings(payload: UpdateSettingsPayload): Promise<void> {
     const res = await authFetch('/api/admin/settings', {
       method: 'PATCH',
       body: JSON.stringify(payload),
@@ -156,12 +255,20 @@ export const apiTournamentRepository: TournamentRepository = {
     if (!res.ok) throw new Error(await parseError(res, 'Failed to update settings.'));
   },
 
-  async addHallOfFame(payload): Promise<void> {
+  async addHallOfFame(payload: HallOfFamePayload): Promise<void> {
     const res = await authFetch('/api/admin/hall-of-fame', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error(await parseError(res, 'Failed to save Hall of Fame entry.'));
+  },
+
+  async updateHallOfFame(): Promise<void> {
+    throw new Error('Editing Hall of Fame photos requires Supabase backend (migration 006).');
+  },
+
+  async deleteHallOfFame(): Promise<void> {
+    throw new Error('Deleting Hall of Fame entries requires Supabase backend (migration 006).');
   },
 
   subscribe(onUpdate: () => void): () => void {
@@ -175,3 +282,13 @@ export const apiTournamentRepository: TournamentRepository = {
     };
   },
 };
+
+export const usingSupabaseBackend = isSupabaseConfigured();
+
+/**
+ * Active repository switches automatically to Supabase + Realtime whenever
+ * VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are configured (Vercel & AI Studio).
+ */
+export const apiTournamentRepository: TournamentRepository = usingSupabaseBackend
+  ? supabaseTournamentRepository
+  : expressCloudSqlRepository;

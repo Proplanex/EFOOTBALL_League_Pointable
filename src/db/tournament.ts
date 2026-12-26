@@ -261,14 +261,13 @@ export function buildRoundRobinPairs(
 }
 
 let seedDone = false;
+let seedPromise: Promise<void> | null = null;
 
-export async function ensureSeedData(): Promise<void> {
-  if (seedDone) return;
-  try {
-    const [{ value: teamCount }] = await db.select({ value: count() }).from(teams);
-    if (teamCount === 0) {
-      await db.insert(teams).values(SEED_TEAMS).onConflictDoNothing();
-    }
+async function runSeedChecks(): Promise<void> {
+  const [{ value: teamCount }] = await db.select({ value: count() }).from(teams);
+  if (teamCount === 0) {
+    await db.insert(teams).values(SEED_TEAMS).onConflictDoNothing();
+  }
 
     const [{ value: settingsCount }] = await db.select({ value: count() }).from(settings);
     if (settingsCount === 0) {
@@ -388,10 +387,18 @@ export async function ensureSeedData(): Promise<void> {
       await db.insert(matches).values(rows).onConflictDoNothing();
     }
 
-    seedDone = true;
-  } catch (error) {
-    wrapDbError('Seed initialization failed', error);
+  seedDone = true;
+}
+
+export async function ensureSeedData(): Promise<void> {
+  if (seedDone) return;
+  if (!seedPromise) {
+    seedPromise = runSeedChecks().catch((error) => {
+      seedPromise = null;
+      wrapDbError('Seed initialization failed', error);
+    });
   }
+  return seedPromise;
 }
 
 export async function getOrCreateUser(uid: string, email: string, displayName = '') {

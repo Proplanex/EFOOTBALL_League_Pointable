@@ -1,4 +1,5 @@
 import { ClubCrest } from './ClubCrest';
+import { usePhotoZoom } from './PhotoZoom';
 import type { TournamentSnapshot } from '../types/tournament';
 
 interface StandingsViewProps {
@@ -6,6 +7,7 @@ interface StandingsViewProps {
 }
 
 export function StandingsView({ snapshot }: StandingsViewProps) {
+  const { openZoom } = usePhotoZoom();
   const isKnockout = snapshot.settings.championMode === 'KNOCKOUT';
 
   return (
@@ -88,7 +90,35 @@ export function StandingsView({ snapshot }: StandingsViewProps) {
                       </td>
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-3">
-                          <ClubCrest team={row.team} size="sm" />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              row.team.clubPhotoUrl &&
+                              openZoom(row.team.clubPhotoUrl, `${row.team.clubName} Crest`)
+                            }
+                            className={`shrink-0 ${row.team.clubPhotoUrl ? 'cursor-pointer' : 'cursor-default'}`}
+                          >
+                            <ClubCrest team={row.team} size="sm" />
+                          </button>
+                          {row.team.playerPhotoUrl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openZoom(
+                                  row.team.playerPhotoUrl,
+                                  `${row.team.playerName} (${row.team.clubName})`,
+                                )
+                              }
+                              className="shrink-0 cursor-pointer"
+                            >
+                              <img
+                                src={row.team.playerPhotoUrl}
+                                alt={row.team.playerName}
+                                referrerPolicy="no-referrer"
+                                className="h-7 w-7 rounded-full object-cover border border-[#00F0FF]/40 bg-[#050811]"
+                              />
+                            </button>
+                          )}
                           <div className="min-w-0">
                             <p className="font-semibold text-white truncate flex items-center gap-2">
                               {row.team.clubName}

@@ -1,0 +1,1928 @@
+<script>
+  const APP_STATE = {
+    sessionToken: null,
+    currentUser: null,
+    publicData: null,
+    adminData: null,
+    playerData: null,
+    pollingTimer: null
+  };
+
+  let championPopupShownThisLoad = false;
+  let regCountdownInterval = null;
+
+  // Quote-free Base64 SVG fallback so HTML attributes never break
+  const DEFAULT_AVATAR = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0Ij48cmVjdCB3aWR0aD0iNjQiIGhlaWdodD0iNjQiIHJ4PSIzMiIgZmlsbD0iIzBBMTkyRiIvPjx0ZXh0IHg9IjUwJSIgeT0iNTQlIiBkb21pbmFudC1iYXNlbGluZT0ibWlkZGxlIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmaWxsPSIjMDBGMENGIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgZm9udC13ZWlnaHQ9ImJvbGQiIGZvbnQtc2l6ZT0iMjIiPmVGPC90ZXh0Pjwvc3ZnPg==';
+
+  function handleImgError(imgEl) {
+    if (!imgEl.dataset.fallbackApplied) {
+      imgEl.dataset.fallbackApplied = '1';
+      imgEl.src = DEFAULT_AVATAR;
+    }
+  }
+
+  /* =========================================================
+     INTERACTIVE HOVER (DESKTOP) & TAP (MOBILE) PHOTO ZOOM
+  ========================================================= */
+  let zoomPopupEl = null;
+  let zoomBackdropEl = null;
+
+  function ensureZoomElements() {
+    if (!zoomBackdropEl) {
+      zoomBackdropEl = document.createElement('div');
+      zoomBackdropEl.className = 'photo-zoom-backdrop hidden';
+      zoomBackdropEl.addEventListener('click', hidePhotoZoom);
+      zoomBackdropEl.addEventListener('touchstart', hidePhotoZoom, { passive: true });
+      document.body.appendChild(zoomBackdropEl);
+    }
+    if (!zoomPopupEl) {
+      zoomPopupEl = document.createElement('div');
+      zoomPopupEl.className = 'photo-zoom-popup hidden';
+      zoomPopupEl.innerHTML = '<img id="zoomPopupImg" alt="Preview"><div id="zoomPopupCaption" class="zoom-caption"></div>';
+      zoomPopupEl.addEventListener('click', hidePhotoZoom);
+      document.body.appendChild(zoomPopupEl);
+    }
+  }
+
+  function showPhotoZoom(src, caption, clientX, clientY, isMobileTouch) {
+    ensureZoomElements();
+    const img = document.getElementById('zoomPopupImg');
+    const cap = document.getElementById('zoomPopupCaption');
+    img.src = src || DEFAULT_AVATAR;
+    cap.textContent = caption || '';
+
+    if (isMobileTouch || window.innerWidth <= 768) {
+      zoomPopupEl.classList.add('mobile-centered');
+      zoomBackdropEl.classList.remove('hidden');
+    } else {
+      zoomPopupEl.classList.remove('mobile-centered');
+      zoomBackdropEl.classList.add('hidden');
+      const popW = 220;
+      const popH = 245;
+      let left = clientX + 18;
+      let top = clientY - popH / 2;
+      if (left + popW > window.innerWidth - 12) left = clientX - popW - 18;
+      if (top < 12) top = 12;
+      if (top + popH > window.innerHeight - 12) top = window.innerHeight - popH - 12;
+      zoomPopupEl.style.left = left + 'px';
+      zoomPopupEl.style.top = top + 'px';
+    }
+    zoomPopupEl.classList.remove('hidden');
+  }
+
+  function hidePhotoZoom() {
+    if (zoomPopupEl) zoomPopupEl.classList.add('hidden');
+    if (zoomBackdropEl) zoomBackdropEl.classList.add('hidden');
+  }
+
+  document.addEventListener('mouseover', e => {
+    const target = e.target.closest('.zoomable-photo');
+    if (!target) return;
+    showPhotoZoom(target.src, target.dataset.caption || '', e.clientX, e.clientY, false);
+  });
+
+  document.addEventListener('mousemove', e => {
+    if (!zoomPopupEl || zoomPopupEl.classList.contains('hidden') || zoomPopupEl.classList.contains('mobile-centered')) return;
+    const target = e.target.closest('.zoomable-photo');
+    if (!target) {
+      hidePhotoZoom();
+      return;
+    }
+    const popW = 220;
+    const popH = 245;
+    let left = e.clientX + 18;
+    let top = e.clientY - popH / 2;
+    if (left + popW > window.innerWidth - 12) left = e.clientX - popW - 18;
+    if (top < 12) top = 12;
+    if (top + popH > window.innerHeight - 12) top = window.innerHeight - popH - 12;
+    zoomPopupEl.style.left = left + 'px';
+    zoomPopupEl.style.top = top + 'px';
+  });
+
+  document.addEventListener('mouseout', e => {
+    const target = e.target.closest('.zoomable-photo');
+    if (target && (!zoomPopupEl || !zoomPopupEl.classList.contains('mobile-centered'))) {
+      hidePhotoZoom();
+    }
+  });
+
+  document.addEventListener('click', e => {
+    const target = e.target.closest('.zoomable-photo');
+    if (target) {
+      e.stopPropagation();
+      showPhotoZoom(target.src, target.dataset.caption || '', e.clientX || 0, e.clientY || 0, true);
+    }
+  });
+
+  /* =========================================================
+     SERVER CALL PROMISE WRAPPER & UI / IMAGE HELPERS
+  ========================================================= */
+  function callServer(fnName, ...args) {
+    setLoading(true);
+    return new Promise((resolve, reject) => {
+      google.script.run
+        .withSuccessHandler(res => {
+          setLoading(false);
+          resolve(res);
+        })
+        .withFailureHandler(err => {
+          setLoading(false);
+          reject(err);
+        })[fnName](...args);
+    });
+  }
+
+  function callServerSilent(fnName, ...args) {
+    return new Promise((resolve, reject) => {
+      google.script.run
+        .withSuccessHandler(resolve)
+        .withFailureHandler(reject)[fnName](...args);
+    });
+  }
+
+  function setLoading(isLoading) {
+    const loader = document.getElementById('globalLoader');
+    if (isLoading) loader.classList.remove('hidden');
+    else loader.classList.add('hidden');
+  }
+
+  function showToast(msg, isError = false) {
+    const box = document.getElementById('toastBox');
+    box.textContent = msg;
+    box.className = 'toast' + (isError ? ' error' : '');
+    box.classList.remove('hidden');
+    clearTimeout(box._timer);
+    box._timer = setTimeout(() => box.classList.add('hidden'), 4500);
+  }
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function readFileAsBase64(fileInput) {
+    return new Promise((resolve, reject) => {
+      const file = fileInput && fileInput.files && fileInput.files[0];
+      if (!file) {
+        resolve(null);
+        return;
+      }
+      if (file.size > 4 * 1024 * 1024) {
+        reject(new Error('Image size must be under 4MB.'));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => resolve({ base64: reader.result, mimeType: file.type });
+      reader.onerror = () => reject(new Error('Failed to read selected file.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function blobToDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('Failed to encode processed transparent PNG.'));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  /**
+   * Reads a Player Photo, automatically strips its background into a transparent PNG
+   * using @imgly/background-removal, and falls back gracefully if offline/unsupported.
+   */
+  async function readPlayerPhotoWithBgRemoval(fileInput) {
+    const file = fileInput && fileInput.files && fileInput.files[0];
+    if (!file) return null;
+
+    if (file.size > 6 * 1024 * 1024) {
+      throw new Error('Player photo size must be under 6MB.');
+    }
+
+    if (typeof window.imglyRemoveBackground === 'function') {
+      try {
+        showToast('Removing player photo background... (first run takes a few seconds)');
+        const transparentBlob = await window.imglyRemoveBackground(file, {
+          output: { format: 'image/png', quality: 0.92 }
+        });
+        const base64Png = await blobToDataUrl(transparentBlob);
+        return { base64: base64Png, mimeType: 'image/png' };
+      } catch (bgErr) {
+        console.warn('Background removal fallback to original image:', bgErr);
+        showToast('Auto background removal skipped; uploading original photo.');
+      }
+    }
+
+    return readFileAsBase64(fileInput);
+  }
+
+  /* =========================================================
+     NAVIGATION & INITIALIZATION
+  ========================================================= */
+  window.addEventListener('DOMContentLoaded', () => {
+    loadPublicDashboard();
+    startLivePolling();
+  });
+
+  function navigateTo(viewName, sectionId) {
+    hidePhotoZoom();
+    ['view-public', 'view-register', 'view-history', 'view-login', 'view-player', 'view-admin'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.classList.add('hidden');
+    });
+
+    const targetView = document.getElementById('view-' + viewName);
+    if (targetView) targetView.classList.remove('hidden');
+
+    if (viewName === 'register') {
+      const pPrev = document.getElementById('pubRegPlayerPreview');
+      const cPrev = document.getElementById('pubRegClubPreview');
+      if (pPrev && !pPrev.dataset.hasCustom) pPrev.src = DEFAULT_AVATAR;
+      if (cPrev && !cPrev.dataset.hasCustom) cPrev.src = DEFAULT_AVATAR;
+    }
+
+    if (viewName === 'public' || viewName === 'history') {
+      loadPublicDashboard().then(() => {
+        if (sectionId) {
+          const el = document.getElementById(sectionId);
+          if (el) el.scrollIntoView({ behavior: 'smooth' });
+        }
+      });
+    } else if (viewName === 'player') {
+      loadPlayerDashboard();
+    } else if (viewName === 'admin') {
+      loadAdminDashboard();
+    }
+  }
+
+  function updateNavAuthUI() {
+    const user = APP_STATE.currentUser;
+    const loginBtn = document.getElementById('navLoginBtn');
+    const logoutBtn = document.getElementById('navLogoutBtn');
+    const playerBtn = document.getElementById('navPlayerDashBtn');
+    const adminBtn = document.getElementById('navAdminDashBtn');
+
+    if (!user) {
+      loginBtn.classList.remove('hidden');
+      logoutBtn.classList.add('hidden');
+      playerBtn.classList.add('hidden');
+      adminBtn.classList.add('hidden');
+    } else {
+      loginBtn.classList.add('hidden');
+      logoutBtn.classList.remove('hidden');
+      if (user.role === 'ADMIN') {
+        adminBtn.classList.remove('hidden');
+        playerBtn.classList.add('hidden');
+      } else {
+        playerBtn.classList.remove('hidden');
+        adminBtn.classList.add('hidden');
+      }
+    }
+  }
+
+  /* =========================================================
+     1. PUBLIC DASHBOARD RENDERING & LIVE POLLING
+  ========================================================= */
+  async function loadPublicDashboard() {
+    try {
+      const [data, extras] = await Promise.all([
+        callServer('getPublicDashboardData'),
+        callServerSilent('getPublicPortalExtras')
+      ]);
+      if (extras && extras.success) {
+        data.registrationConfig = extras.registrationConfig;
+        data.championsHistory = extras.championsHistory;
+      }
+      APP_STATE.publicData = data;
+      renderPublicDashboard(data);
+      syncRegistrationAndHistoryUI(data);
+    } catch (err) {
+      showToast(err.message || 'Failed to load tournament data.', true);
+    }
+  }
+
+  function startLivePolling() {
+    if (APP_STATE.pollingTimer) clearInterval(APP_STATE.pollingTimer);
+    APP_STATE.pollingTimer = setInterval(async () => {
+      const publicVisible = !document.getElementById('view-public').classList.contains('hidden');
+      if (!publicVisible) return;
+      try {
+        const res = await callServerSilent('getLiveMatchesOnly');
+        if (res && res.success) {
+          renderPublicLiveMatches(res.liveMatches);
+        }
+      } catch (e) {}
+    }, 15000);
+  }
+
+  function renderPublicDashboard(data) {
+    const isLeagueOnly = data.settings && String(data.settings.Tournament_Format || 'KNOCKOUT').toUpperCase() === 'LEAGUE_ONLY';
+
+    if (data.settings) {
+      document.getElementById('navTournamentName').textContent = data.settings.Tournament_Name || 'eFootball Master League';
+      if (data.settings.Tournament_Logo) {
+        const img = document.getElementById('navLogoImg');
+        img.src = data.settings.Tournament_Logo;
+        img.classList.remove('hidden');
+        document.getElementById('navLogoFallback').classList.add('hidden');
+      }
+    }
+
+    // Show or hide Knockout nav & section based on Tournament Format
+    const navKoBtn = document.getElementById('navKnockoutBtn');
+    const secKo = document.getElementById('sec-knockout');
+    const formatBadge = document.getElementById('leagueFormatBadge');
+    if (navKoBtn) navKoBtn.classList.toggle('hidden', isLeagueOnly);
+    if (secKo) secKo.classList.toggle('hidden', isLeagueOnly);
+    if (formatBadge) {
+      formatBadge.textContent = isLeagueOnly
+        ? 'LEAGUE FORMAT • 1st Place = Champion • Priority: PTS → GD → GF'
+        : 'KNOCKOUT FORMAT • Top 4 Semi-Finals • Priority: PTS → GD → GF';
+    }
+
+    const ov = data.overview;
+    document.getElementById('kpiTeams').textContent = ov.totalTeams;
+    document.getElementById('kpiTotalMatches').textContent = ov.totalMatches;
+    document.getElementById('kpiPlayed').textContent = ov.matchesPlayed;
+    document.getElementById('kpiGoals').textContent = ov.totalGoals;
+    document.getElementById('kpiLeader').textContent = ov.leagueFirstPlace;
+
+    if (data.tomorrowDate) document.getElementById('tomorrowDateBadge').textContent = data.tomorrowDate;
+    if (data.yesterdayDate) document.getElementById('yesterdayDateBadge').textContent = data.yesterdayDate;
+
+    renderShowcaseCard(data.leader, data.champion, data.knockout, data.standings, data.championsHistory);
+    renderPointsTable(data.standings);
+    if (!isLeagueOnly) {
+      renderKnockoutBracket(data.knockout, data.standings);
+    }
+    renderPublicLiveMatches(data.liveMatches);
+    renderPublicTomorrowMatches(data.tomorrowMatches);
+    renderPublicYesterdayResults(data.yesterdayResults);
+    renderPublicRules(data.rules);
+  }
+
+  function renderShowcaseCard(leader, champion, knockout, standings, championsHistory) {
+    const container = document.getElementById('showcaseContainer');
+    if (!container) return;
+
+    const teamLookup = {};
+    (standings || []).forEach(row => {
+      if (row && row.clubName) {
+        teamLookup[row.clubName.trim()] = {
+          clubName: row.clubName,
+          playerName: row.playerName || 'Manager TBD',
+          clubPhoto: row.clubPhoto || DEFAULT_AVATAR,
+          playerPhoto: row.playerPhoto || DEFAULT_AVATAR
+        };
+      }
+    });
+
+    const getClubProfile = (clubName, fallbackLogo) => {
+      const key = (clubName || '').trim();
+      const found = teamLookup[key] || {};
+      return {
+        clubName: key || 'TBD',
+        playerName: found.playerName || 'Manager TBD',
+        clubPhoto: found.clubPhoto || fallbackLogo || DEFAULT_AVATAR,
+        playerPhoto: found.playerPhoto || DEFAULT_AVATAR
+      };
+    };
+
+    const isMatchCompleted = (m) =>
+      m && m.Match_Status === 'Completed' &&
+      m.Home_Score !== '' && m.Home_Score !== null && m.Home_Score !== undefined &&
+      m.Away_Score !== '' && m.Away_Score !== null && m.Away_Score !== undefined;
+
+    const getMatchWinnerClub = (m) => {
+      if (!isMatchCompleted(m)) return null;
+      const h = parseInt(m.Home_Score, 10);
+      const a = parseInt(m.Away_Score, 10);
+      if (h > a) return m.Home_Club;
+      if (a > h) return m.Away_Club;
+      return m.Home_Club;
+    };
+
+    const isLeagueOnly = knockout && knockout.format === 'LEAGUE_ONLY';
+    const sf1 = !isLeagueOnly && knockout && knockout.sf1;
+    const sf2 = !isLeagueOnly && knockout && knockout.sf2;
+    const finalMatch = !isLeagueOnly && knockout && knockout.finalMatch;
+    const latestArchivedChamp = (championsHistory && championsHistory.length) ? championsHistory[0] : null;
+
+    // STAGE 4: ACTIVE CHAMPION (LEAGUE-ONLY OR KNOCKOUT FINAL) OR ARCHIVED HALL OF FAME CHAMPION AFTER RESET
+    const finalCompleted = finalMatch && isMatchCompleted(finalMatch);
+    if (champion || finalCompleted || (!leader && !sf1 && !sf2 && !finalMatch && latestArchivedChamp)) {
+      let champClubName, champPlayerName, champClubLogo, champPlayerPhoto, scoreline, finalDateStr, matchLabel;
+
+      if (champion) {
+        champClubName = champion.clubName;
+        champPlayerName = champion.playerName;
+        champClubLogo = champion.clubPhoto || DEFAULT_AVATAR;
+        champPlayerPhoto = champion.playerPhoto || DEFAULT_AVATAR;
+        scoreline = champion.scoreline || '';
+        matchLabel = champion.finalMatchId || 'CHAMPION';
+        finalDateStr = (finalMatch && finalMatch.Match_Date) || champion.matchDate || '';
+      } else if (finalCompleted) {
+        champClubName = getMatchWinnerClub(finalMatch);
+        const prof = getClubProfile(
+          champClubName,
+          champClubName === finalMatch.Home_Club ? finalMatch.Home_Logo : finalMatch.Away_Logo
+        );
+        champPlayerName = prof.playerName;
+        champClubLogo = prof.clubPhoto;
+        champPlayerPhoto = prof.playerPhoto;
+        scoreline = `${finalMatch.Home_Club} ${finalMatch.Home_Score} - ${finalMatch.Away_Score} ${finalMatch.Away_Club}`;
+        matchLabel = finalMatch.Match_ID || 'GRAND FINAL';
+        finalDateStr = finalMatch.Match_Date || '';
+      } else {
+        // Fallback when all users/matches are deleted between seasons -> reads from Hall of Fame
+        champClubName = latestArchivedChamp.Champion_Club;
+        champPlayerName = latestArchivedChamp.Champion_Player;
+        champClubLogo = latestArchivedChamp.Club_Photo || DEFAULT_AVATAR;
+        champPlayerPhoto = latestArchivedChamp.Player_Photo || DEFAULT_AVATAR;
+        scoreline = latestArchivedChamp.Final_Score || 'REIGNING CHAMPION';
+        matchLabel = latestArchivedChamp.Tournament_Name || 'CHAMPION';
+        finalDateStr = latestArchivedChamp.Crowned_Date || '';
+      }
+
+      container.innerHTML = `
+        <div class="showcase-card champion-mode champion-animated-showcase">
+          <div class="champ-confetti" aria-hidden="true">
+            <span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span>
+          </div>
+          <div class="showcase-left" style="position: relative; z-index: 2;">
+            <img class="showcase-logo zoomable-photo" data-caption="${escapeHtml(champClubName)} (Club Logo)" src="${escapeHtml(champClubLogo)}" onerror="handleImgError(this)">
+            <div>
+              <span class="badge-pill" style="background: rgba(250,204,21,0.2); border-color: #facc15; color: #facc15;">👑 TOURNAMENT CHAMPION</span>
+              <h2 style="font-size: 1.5rem; color: var(--gold);">${escapeHtml(champClubName)}</h2>
+              <div style="color: var(--text-main); font-weight: 600;">Manager: ${escapeHtml(champPlayerName)}</div>
+            </div>
+          </div>
+          <div class="showcase-right" style="position: relative; z-index: 2;">
+            <div class="showcase-stats">
+              <div style="font-size: 0.8rem; color: var(--text-muted);">${escapeHtml(matchLabel)}</div>
+              <div class="font-gaming" style="font-size: 1.35rem; color: var(--gold);">${escapeHtml(scoreline)}</div>
+            </div>
+            <img class="showcase-player-cutout zoomable-photo" data-caption="${escapeHtml(champPlayerName)} (Champion)" src="${escapeHtml(champPlayerPhoto)}" onerror="handleImgError(this)">
+          </div>
+        </div>
+      `;
+
+      triggerChampionPopup3Days(
+        { clubName: champClubName, playerName: champPlayerName, clubPhoto: champClubLogo, playerPhoto: champPlayerPhoto },
+        scoreline,
+        finalDateStr
+      );
+      return;
+    }
+
+    // STAGE 3: SEMI-FINALS FINISHED OR GRAND FINAL SCHEDULED -> SHOW FINAL (KNOCKOUT MODE ONLY)
+    const semisDone = sf1 && sf2 && isMatchCompleted(sf1) && isMatchCompleted(sf2);
+    if (finalMatch || semisDone) {
+      const homeClub = finalMatch ? finalMatch.Home_Club : getMatchWinnerClub(sf1);
+      const awayClub = finalMatch ? finalMatch.Away_Club : getMatchWinnerClub(sf2);
+      const home = getClubProfile(homeClub, finalMatch && finalMatch.Home_Logo);
+      const away = getClubProfile(awayClub, finalMatch && finalMatch.Away_Logo);
+      const dateText = (finalMatch && finalMatch.Match_Date) ? finalMatch.Match_Date : 'FINAL SCHEDULED';
+      const statusText = (finalMatch && finalMatch.Match_Status) ? finalMatch.Match_Status.toUpperCase() : 'UPCOMING';
+
+      container.innerHTML = `
+        <div class="ko-showcase-card ko-final-card">
+          <div class="ko-showcase-header">
+            <span class="ko-badge-gold">🔥 KNOCKOUT STAGE • GRAND FINAL SHOWDOWN</span>
+            <span style="font-size: 0.8rem; font-weight: 700; color: #fde047;">📅 ${escapeHtml(dateText)} • ${escapeHtml(statusText)}</span>
+          </div>
+          <div class="ko-final-duel">
+            <div class="ko-final-contender">
+              <img class="ko-final-photo zoomable-photo" data-caption="${escapeHtml(home.playerName)} (${escapeHtml(home.clubName)})" src="${escapeHtml(home.playerPhoto)}" onerror="handleImgError(this)">
+              <div>
+                <div class="ko-club-line" style="font-size: 1rem;">
+                  <img class="ko-club-icon" src="${escapeHtml(home.clubPhoto)}" onerror="handleImgError(this)">
+                  <span>${escapeHtml(home.clubName)}</span>
+                </div>
+                <div class="ko-player-name" style="font-size: 0.82rem; color: #e2e8f0;">${escapeHtml(home.playerName)}</div>
+              </div>
+            </div>
+
+            <div class="ko-final-vs">
+              <span style="font-size: 1.2rem;">🏆</span>
+              <span class="font-gaming" style="font-size: 1.25rem; color: #facc15;">VS</span>
+              <span style="font-size: 0.68rem; color: #94a3b8; letter-spacing: 0.08em;">GRAND FINAL</span>
+            </div>
+
+            <div class="ko-final-contender right-align">
+              <div>
+                <div class="ko-club-line" style="font-size: 1rem;">
+                  <span>${escapeHtml(away.clubName)}</span>
+                  <img class="ko-club-icon" src="${escapeHtml(away.clubPhoto)}" onerror="handleImgError(this)">
+                </div>
+                <div class="ko-player-name" style="font-size: 0.82rem; color: #e2e8f0;">${escapeHtml(away.playerName)}</div>
+              </div>
+              <img class="ko-final-photo zoomable-photo" data-caption="${escapeHtml(away.playerName)} (${escapeHtml(away.clubName)})" src="${escapeHtml(away.playerPhoto)}" onerror="handleImgError(this)">
+            </div>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    // STAGE 2: SEMI-FINAL SCHEDULE APPEARS -> SHOW SF-1 & SF-2 WITH PHOTOS (KNOCKOUT MODE ONLY)
+    if (sf1 || sf2) {
+      const renderSfBox = (title, m) => {
+        if (!m) return '';
+        const home = getClubProfile(m.Home_Club, m.Home_Logo);
+        const away = getClubProfile(m.Away_Club, m.Away_Logo);
+        const done = isMatchCompleted(m);
+        const centerHtml = done
+          ? `<span class="ko-vs-pill">${escapeHtml(m.Home_Score)} - ${escapeHtml(m.Away_Score)} FT</span>`
+          : `<span class="ko-vs-pill">${m.Match_Status === 'Live' ? '● LIVE' : 'VS'}</span>`;
+
+        return `
+          <div class="ko-sf-box">
+            <div class="ko-sf-top">
+              <span>⚔️ ${title}</span>
+              <span>${escapeHtml(m.Match_Date || 'UPCOMING')} • ${escapeHtml(m.Match_Status || 'Upcoming')}</span>
+            </div>
+            <div class="ko-sf-matchup">
+              <div class="ko-side">
+                <img class="ko-player-avatar zoomable-photo" data-caption="${escapeHtml(home.playerName)} (${escapeHtml(home.clubName)})" src="${escapeHtml(home.playerPhoto)}" onerror="handleImgError(this)">
+                <div class="ko-side-info">
+                  <div class="ko-club-line">
+                    <img class="ko-club-icon" src="${escapeHtml(home.clubPhoto)}" onerror="handleImgError(this)">
+                    <span>${escapeHtml(home.clubName)}</span>
+                  </div>
+                  <div class="ko-player-name">${escapeHtml(home.playerName)}</div>
+                </div>
+              </div>
+
+              ${centerHtml}
+
+              <div class="ko-side ko-side-right">
+                <div class="ko-side-info">
+                  <div class="ko-club-line">
+                    <span>${escapeHtml(away.clubName)}</span>
+                    <img class="ko-club-icon" src="${escapeHtml(away.clubPhoto)}" onerror="handleImgError(this)">
+                  </div>
+                  <div class="ko-player-name">${escapeHtml(away.playerName)}</div>
+                </div>
+                <img class="ko-player-avatar zoomable-photo" data-caption="${escapeHtml(away.playerName)} (${escapeHtml(away.clubName)})" src="${escapeHtml(away.playerPhoto)}" onerror="handleImgError(this)">
+              </div>
+            </div>
+          </div>
+        `;
+      };
+
+      container.innerHTML = `
+        <div class="ko-showcase-card">
+          <div class="ko-showcase-header">
+            <span class="badge-pill">⚡ KNOCKOUT STAGE • SEMI-FINAL SCHEDULE</span>
+            <span style="font-size: 0.78rem; color: var(--accent);">EFOOTBALL HUB</span>
+          </div>
+          <div class="ko-sf-grid">
+            ${renderSfBox('SEMI-FINAL 1', sf1)}
+            ${renderSfBox('SEMI-FINAL 2', sf2)}
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    // STAGE 1: DEFAULT LEAGUE LEADER SHOWCASE CARD
+    if (leader) {
+      container.innerHTML = `
+        <div class="showcase-card">
+          <div class="showcase-left">
+            <img class="showcase-logo zoomable-photo" data-caption="${escapeHtml(leader.clubName)} (Club Logo)" src="${escapeHtml(leader.clubPhoto || DEFAULT_AVATAR)}" onerror="handleImgError(this)">
+            <div>
+              <span class="badge-pill">⚡ CURRENT LEAGUE LEADER • POSITION #${leader.pos}</span>
+              <h2 style="font-size: 1.4rem; color: #fff;">${escapeHtml(leader.clubName)}</h2>
+              <div style="color: var(--text-muted); font-weight: 600;">Player: ${escapeHtml(leader.playerName)}</div>
+            </div>
+          </div>
+          <div class="showcase-right">
+            <div class="showcase-stats">
+              <div style="font-size: 0.8rem; color: var(--text-muted);">LEAGUE POINTS</div>
+              <div class="font-gaming" style="font-size: 1.8rem; color: var(--accent);">${leader.pts} PTS</div>
+              <div style="font-size: 0.8rem; color: var(--text-muted);">GD: ${leader.gd >= 0 ? '+' + leader.gd : leader.gd} | MP: ${leader.mp}</div>
+            </div>
+            <img class="showcase-player-cutout zoomable-photo" data-caption="${escapeHtml(leader.playerName)} (${escapeHtml(leader.clubName)})" src="${escapeHtml(leader.playerPhoto || DEFAULT_AVATAR)}" onerror="handleImgError(this)">
+          </div>
+        </div>
+      `;
+    } else {
+      container.innerHTML = '';
+    }
+  }
+
+  function triggerChampionPopup3Days(champ, scoreline, finalDateStr) {
+    if (championPopupShownThisLoad) return;
+
+    let shouldShow = true;
+    if (finalDateStr) {
+      const finalDate = new Date(finalDateStr + 'T00:00:00+06:00');
+      if (!isNaN(finalDate.getTime())) {
+        const diffDays = (Date.now() - finalDate.getTime()) / (1000 * 60 * 60 * 24);
+        shouldShow = diffDays >= 0 && diffDays <= 3.99;
+      }
+    }
+
+    if (!shouldShow) return;
+    championPopupShownThisLoad = true;
+
+    const modal = document.createElement('div');
+    modal.id = 'champion-celebration-modal';
+    modal.className = 'champ-modal-overlay';
+    modal.innerHTML = `
+      <div class="champ-modal-box">
+        <button class="champ-modal-close" onclick="document.getElementById('champion-celebration-modal').remove()">✕</button>
+        <div class="champ-modal-ribbon">🏆 OFFICIAL TOURNAMENT CHAMPIONS 🏆</div>
+        <div class="champ-modal-visual">
+          <img src="${escapeHtml(champ.playerPhoto)}" alt="${escapeHtml(champ.playerName)}" class="champ-modal-player" onerror="handleImgError(this)">
+          <img src="${escapeHtml(champ.clubPhoto)}" alt="${escapeHtml(champ.clubName)}" class="champ-modal-club" onerror="handleImgError(this)">
+        </div>
+        <h2 style="margin: 4px 0; font-size: 1.5rem; font-weight: 900; color: #fde047;">${escapeHtml(champ.clubName)}</h2>
+        <p style="margin: 0 0 12px; font-size: 0.95rem; font-weight: 700; color: #e2e8f0;">${escapeHtml(champ.playerName)}</p>
+        <div style="background: rgba(0,229,255,0.12); border: 1px solid rgba(0,229,255,0.35); border-radius: 10px; padding: 8px 12px; font-size: 0.85rem; color: #7dd3fc;">
+          ${escapeHtml(scoreline)}
+        </div>
+        <p style="margin: 12px 0 0; font-size: 0.72rem; color: #94a3b8; letter-spacing: 0.06em;">ORGANIZED BY EFOOTBALL HUB</p>
+      </div>
+    `;
+    document.body.appendChild(modal);
+  }
+
+  function renderPointsTable(standings) {
+    const tbody = document.getElementById('pointsTableBody');
+    if (!standings || !standings.length) {
+      tbody.innerHTML = '<tr><td colspan="11" style="padding: 1.5rem; color: var(--text-muted);">No registered teams yet.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = standings.map(row => {
+      const isFirst = row.pos === 1;
+      const gdFormatted = row.gd > 0 ? '+' + row.gd : row.gd;
+      return `
+        <tr class="${isFirst ? 'rank-first' : ''}">
+          <td><span class="pos-badge">${row.pos}</span></td>
+          <td>
+            <div class="club-cell">
+              <img class="club-mini-logo zoomable-photo" data-caption="${escapeHtml(row.clubName)} (Club Logo)" src="${escapeHtml(row.clubPhoto || DEFAULT_AVATAR)}" onerror="handleImgError(this)">
+              <span>${escapeHtml(row.clubName)}</span>
+            </div>
+          </td>
+          <td>
+            <div class="club-cell">
+              <img class="club-mini-logo zoomable-photo" data-caption="${escapeHtml(row.playerName)} (${escapeHtml(row.clubName)})" src="${escapeHtml(row.playerPhoto || DEFAULT_AVATAR)}" onerror="handleImgError(this)">
+              <span>${escapeHtml(row.playerName)}</span>
+            </div>
+          </td>
+          <td>${row.mp}</td>
+          <td>${row.w}</td>
+          <td>${row.d}</td>
+          <td>${row.l}</td>
+          <td>${row.gf}</td>
+          <td>${row.ga}</td>
+          <td>${gdFormatted}</td>
+          <td class="pts-cell">${row.pts}</td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  function renderKnockoutBracket(knockout, standings) {
+    const container = document.getElementById('publicKnockoutBracket');
+    const badge = document.getElementById('knockoutGateBadge');
+    if (!container || !knockout) return;
+
+    if (!knockout.allLeagueCompleted) {
+      badge.textContent = `LOCKED • League Progress: ${knockout.leagueMatchesCompleted}/${knockout.leagueMatchesTotal} Completed`;
+    } else {
+      badge.textContent = 'UNLOCKED • League Stage Complete';
+    }
+
+    const top4 = standings || [];
+    const l1Name = top4[0] ? `${top4[0].clubName} (L1)` : '1st Place (L1)';
+    const l2Name = top4[1] ? `${top4[1].clubName} (L2)` : '2nd Place (L2)';
+    const l3Name = top4[2] ? `${top4[2].clubName} (L3)` : '3rd Place (L3)';
+    const l4Name = top4[3] ? `${top4[3].clubName} (L4)` : '4th Place (L4)';
+
+    function renderBracketCard(title, matchObj, fallbackHome, fallbackAway, isFinal) {
+      if (!matchObj) {
+        return `
+          <div class="bracket-stage-card ${isFinal ? 'final-card' : ''}">
+            <div class="match-meta">
+              <span style="color: ${isFinal ? 'var(--gold)' : 'var(--accent)'};">${title}</span>
+              <span>${knockout.allLeagueCompleted ? 'AWAITING SCHEDULE' : '🔒 LOCKED'}</span>
+            </div>
+            <div class="bracket-slot"><span>${escapeHtml(fallbackHome)}</span><strong>-</strong></div>
+            <div class="bracket-slot"><span>${escapeHtml(fallbackAway)}</span><strong>-</strong></div>
+          </div>
+        `;
+      }
+      const isDone = matchObj.Match_Status === 'Completed' && matchObj.Home_Score !== '' && matchObj.Away_Score !== '';
+      const hWin = isDone && parseInt(matchObj.Home_Score, 10) > parseInt(matchObj.Away_Score, 10);
+      const aWin = isDone && parseInt(matchObj.Away_Score, 10) > parseInt(matchObj.Home_Score, 10);
+
+      return `
+        <div class="bracket-stage-card ${isFinal ? 'final-card' : ''}">
+          <div class="match-meta">
+            <span style="color: ${isFinal ? 'var(--gold)' : 'var(--accent)'};">${title} • ${escapeHtml(matchObj.Match_Date)}</span>
+            <span class="${matchObj.Match_Status === 'Live' ? 'status-live' : ''}">${escapeHtml(matchObj.Match_Status)}</span>
+          </div>
+          <div class="bracket-slot ${hWin ? 'winner' : ''}">
+            <div class="club-cell">
+              <img class="club-mini-logo zoomable-photo" data-caption="${escapeHtml(matchObj.Home_Club)}" src="${escapeHtml(matchObj.Home_Logo || DEFAULT_AVATAR)}" onerror="handleImgError(this)">
+              <span>${escapeHtml(matchObj.Home_Club)}</span>
+            </div>
+            <strong class="font-gaming">${matchObj.Home_Score !== '' ? matchObj.Home_Score : '-'}</strong>
+          </div>
+          <div class="bracket-slot ${aWin ? 'winner' : ''}">
+            <div class="club-cell">
+              <img class="club-mini-logo zoomable-photo" data-caption="${escapeHtml(matchObj.Away_Club)}" src="${escapeHtml(matchObj.Away_Logo || DEFAULT_AVATAR)}" onerror="handleImgError(this)">
+              <span>${escapeHtml(matchObj.Away_Club)}</span>
+            </div>
+            <strong class="font-gaming">${matchObj.Away_Score !== '' ? matchObj.Away_Score : '-'}</strong>
+          </div>
+        </div>
+      `;
+    }
+
+    container.innerHTML =
+      renderBracketCard('SEMI-FINAL 1', knockout.sf1, l1Name, l3Name, false) +
+      renderBracketCard('SEMI-FINAL 2', knockout.sf2, l2Name, l4Name, false) +
+      renderBracketCard('👑 GRAND FINAL', knockout.finalMatch, 'Winner of SF-1', 'Winner of SF-2', true);
+  }
+
+  function renderPublicLiveMatches(matches) {
+    const el = document.getElementById('publicLiveMatches');
+    if (!matches || !matches.length) {
+      el.innerHTML = '<p style="color: var(--text-muted); font-size: 0.88rem;">No matches scheduled for today.</p>';
+      return;
+    }
+    el.innerHTML = matches.map(m => {
+      const hasScore =
+        m.Home_Score !== '' && m.Home_Score !== null && m.Home_Score !== undefined &&
+        m.Away_Score !== '' && m.Away_Score !== null && m.Away_Score !== undefined;
+      const isCompleted = m.Match_Status === 'Completed';
+      const centerDisplay = hasScore ? `${m.Home_Score} - ${m.Away_Score}` : 'VS';
+
+      return `
+        <div class="match-card ${isCompleted ? '' : 'live-border'}">
+          <div class="match-meta">
+            <span>${escapeHtml(m.Match_ID)} • ${escapeHtml(m.Match_Date)}</span>
+            ${isCompleted
+              ? '<span style="color: var(--accent); font-weight: 700;">FT</span>'
+              : '<span class="status-live">LIVE</span>'}
+          </div>
+          <div class="match-teams-row">
+            <div class="team-box">
+              <img class="zoomable-photo" data-caption="${escapeHtml(m.Home_Club)}" src="${escapeHtml(m.Home_Logo || DEFAULT_AVATAR)}" onerror="handleImgError(this)">
+              <div class="t-club">${escapeHtml(m.Home_Club)}</div>
+              <div class="t-player">${escapeHtml(m.Home_Player)}</div>
+            </div>
+            <div class="score-box" style="${hasScore ? '' : 'font-size: 0.88rem;'}">${centerDisplay}</div>
+            <div class="team-box">
+              <img class="zoomable-photo" data-caption="${escapeHtml(m.Away_Club)}" src="${escapeHtml(m.Away_Logo || DEFAULT_AVATAR)}" onerror="handleImgError(this)">
+              <div class="t-club">${escapeHtml(m.Away_Club)}</div>
+              <div class="t-player">${escapeHtml(m.Away_Player)}</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function renderPublicTomorrowMatches(matches) {
+    const el = document.getElementById('publicTomorrowMatches');
+    if (!matches || !matches.length) {
+      el.innerHTML = '<p style="color: var(--text-muted); font-size: 0.88rem;">No fixtures scheduled for tomorrow.</p>';
+      return;
+    }
+    el.innerHTML = matches.map(m => `
+      <div class="match-card">
+        <div class="match-meta">
+          <span>${escapeHtml(m.Match_ID)}</span>
+          <span>${escapeHtml(m.Match_Date)}</span>
+        </div>
+        <div class="match-teams-row">
+          <div class="team-box">
+            <img class="zoomable-photo" data-caption="${escapeHtml(m.Home_Club)}" src="${escapeHtml(m.Home_Logo || DEFAULT_AVATAR)}" onerror="handleImgError(this)">
+            <div class="t-club">${escapeHtml(m.Home_Club)}</div>
+          </div>
+          <div class="score-box" style="font-size: 0.85rem;">VS</div>
+          <div class="team-box">
+            <img class="zoomable-photo" data-caption="${escapeHtml(m.Away_Club)}" src="${escapeHtml(m.Away_Logo || DEFAULT_AVATAR)}" onerror="handleImgError(this)">
+            <div class="t-club">${escapeHtml(m.Away_Club)}</div>
+          </div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function renderPublicYesterdayResults(matches) {
+    const el = document.getElementById('publicYesterdayResults');
+    if (!matches || !matches.length) {
+      el.innerHTML = '<p style="color: var(--text-muted); font-size: 0.88rem;">No completed matches recorded yesterday.</p>';
+      return;
+    }
+    el.innerHTML = matches.map(m => `
+      <div class="match-card">
+        <div class="match-meta">
+          <span>${escapeHtml(m.Match_ID)}</span>
+          <span>${escapeHtml(m.Match_Date)} • FT</span>
+        </div>
+        <div class="match-teams-row">
+          <div class="team-box">
+            <img class="zoomable-photo" data-caption="${escapeHtml(m.Home_Club)}" src="${escapeHtml(m.Home_Logo || DEFAULT_AVATAR)}" onerror="handleImgError(this)">
+            <div class="t-club">${escapeHtml(m.Home_Club)}</div>
+          </div>
+          <div class="score-box">${escapeHtml(m.Home_Score)} - ${escapeHtml(m.Away_Score)}</div>
+          <div class="team-box">
+            <img class="zoomable-photo" data-caption="${escapeHtml(m.Away_Club)}" src="${escapeHtml(m.Away_Logo || DEFAULT_AVATAR)}" onerror="handleImgError(this)">
+            <div class="t-club">${escapeHtml(m.Away_Club)}</div>
+          </div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function renderPublicRules(rules) {
+    const el = document.getElementById('publicRulesList');
+    if (!rules || !rules.length) {
+      el.innerHTML = '<p style="color: var(--text-muted); font-size: 0.9rem;">No tournament rules published yet.</p>';
+      return;
+    }
+    el.innerHTML = rules.map((r, idx) => `
+      <div class="rule-item">
+        <h4>${idx + 1}. ${escapeHtml(r.Rule_Title)}</h4>
+        <p style="font-size: 0.9rem; color: var(--text-main);">${escapeHtml(r.Rule_Description)}</p>
+      </div>
+    `).join('');
+  }
+
+  /* =========================================================
+     2. AUTHENTICATION HANDLERS
+  ========================================================= */
+  async function handleLoginSubmit(e) {
+    e.preventDefault();
+    const userId = document.getElementById('loginUserId').value.trim();
+    const password = document.getElementById('loginPassword').value;
+
+    try {
+      const res = await callServer('loginUser', userId, password);
+      if (!res.success) {
+        showToast(res.message || 'Login failed.', true);
+        return;
+      }
+      APP_STATE.sessionToken = res.token;
+      APP_STATE.currentUser = res.user;
+      document.getElementById('loginForm').reset();
+      updateNavAuthUI();
+      showToast('Welcome back, ' + res.user.playerName + '!');
+
+      if (res.user.role === 'ADMIN') {
+        navigateTo('admin');
+      } else {
+        navigateTo('player');
+      }
+    } catch (err) {
+      showToast(err.message || 'Authentication error.', true);
+    }
+  }
+
+  async function handleLogout() {
+    const token = APP_STATE.sessionToken;
+    APP_STATE.sessionToken = null;
+    APP_STATE.currentUser = null;
+    APP_STATE.adminData = null;
+    APP_STATE.playerData = null;
+    updateNavAuthUI();
+    navigateTo('public');
+    showToast('Logged out successfully.');
+    if (token) {
+      callServerSilent('logoutUser', token);
+    }
+  }
+
+  /* =========================================================
+     3. TEAM / PLAYER DASHBOARD & ONE-TIME SCORE SUBMISSION
+  ========================================================= */
+  async function loadPlayerDashboard() {
+    if (!APP_STATE.sessionToken) {
+      navigateTo('login');
+      return;
+    }
+    try {
+      const data = await callServer('getPlayerDashboardData', APP_STATE.sessionToken);
+      APP_STATE.playerData = data;
+      renderPlayerDashboard(data);
+    } catch (err) {
+      showToast('Player Load Error: ' + (err.message || err), true);
+    }
+  }
+
+  function renderPlayerDashboard(data) {
+    const t = data.team;
+    const st = data.standing;
+    document.getElementById('playerWelcomeCard').innerHTML = `
+      <div class="showcase-left">
+        <img class="showcase-logo zoomable-photo" data-caption="${escapeHtml(t.Club_Name)}" src="${escapeHtml(t.Club_Photo || DEFAULT_AVATAR)}" onerror="handleImgError(this)">
+        <div>
+          <span class="badge-pill">TEAM ID: ${escapeHtml(t.Team_ID)} • USER: ${escapeHtml(t.User_ID)}</span>
+          <h2 style="font-size: 1.4rem;">${escapeHtml(t.Club_Name)}</h2>
+          <div style="color: var(--text-muted);">Manager: ${escapeHtml(t.Player_Name)}</div>
+        </div>
+      </div>
+      <div class="showcase-right">
+        <div class="showcase-stats">
+          <div style="font-size: 0.8rem; color: var(--text-muted);">CURRENT STANDING</div>
+          <div class="font-gaming" style="font-size: 1.5rem; color: var(--accent);">
+            ${st ? '#' + st.pos + ' • ' + st.pts + ' PTS' : 'UNRANKED'}
+          </div>
+          <div style="font-size: 0.8rem; color: var(--text-muted);">
+            ${st ? `MP: ${st.mp} | W: ${st.w} | D: ${st.d} | L: ${st.l}` : ''}
+          </div>
+        </div>
+        <img class="showcase-player-cutout zoomable-photo" data-caption="${escapeHtml(t.Player_Name)}" src="${escapeHtml(t.Player_Photo || DEFAULT_AVATAR)}" onerror="handleImgError(this)">
+      </div>
+    `;
+
+    const liveEl = document.getElementById('playerLiveMatches');
+    if (!data.liveMatches.length) {
+      liveEl.innerHTML = '<p style="color: var(--text-muted); font-size: 0.88rem;">You have no LIVE matches right now.</p>';
+    } else {
+      liveEl.innerHTML = data.liveMatches.map(m => `
+        <div class="match-card live-border">
+          <div class="match-meta">
+            <span>${escapeHtml(m.Match_ID)} • ${escapeHtml(m.Match_Date)}</span>
+            <span class="status-live">LIVE</span>
+          </div>
+          <div style="font-weight: 700; text-align: center; margin-bottom: 0.75rem;">
+            ${escapeHtml(m.Home_Club)} <span style="color: var(--accent);">VS</span> ${escapeHtml(m.Away_Club)}
+          </div>
+          ${m.isLocked ? `
+            <div style="text-align: center; color: var(--warning); font-size: 0.85rem;">Result Locked</div>
+          ` : `
+            <form onsubmit="handlePlayerScoreSubmit(event, '${escapeHtml(m.Match_ID)}')">
+              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-bottom: 0.7rem;">
+                <div class="form-group">
+                  <label>${escapeHtml(m.Home_Club)} Score</label>
+                  <input type="number" id="homeScore_${escapeHtml(m.Match_ID)}" min="0" max="99" required>
+                </div>
+                <div class="form-group">
+                  <label>${escapeHtml(m.Away_Club)} Score</label>
+                  <input type="number" id="awayScore_${escapeHtml(m.Match_ID)}" min="0" max="99" required>
+                </div>
+              </div>
+              <button type="submit" class="btn btn-success" style="width: 100%;">Submit Final Result (Locks Match)</button>
+            </form>
+          `}
+        </div>
+      `).join('');
+    }
+
+    const upEl = document.getElementById('playerUpcomingMatches');
+    if (!data.upcomingMatches.length) {
+      upEl.innerHTML = '<p style="color: var(--text-muted); font-size: 0.88rem;">No upcoming matches in the next 7 days.</p>';
+    } else {
+      upEl.innerHTML = data.upcomingMatches.map(m => `
+        <div class="match-card">
+          <div class="match-meta">
+            <span>${escapeHtml(m.Match_ID)}</span>
+            <span>${escapeHtml(m.Match_Date)}</span>
+          </div>
+          <div style="text-align: center; font-weight: 600;">
+            ${escapeHtml(m.Home_Club)} <span style="color: var(--text-muted);">vs</span> ${escapeHtml(m.Away_Club)}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    const prevEl = document.getElementById('playerPreviousMatches');
+    if (!data.previousMatches.length) {
+      prevEl.innerHTML = '<p style="color: var(--text-muted); font-size: 0.88rem;">No completed matches yet.</p>';
+    } else {
+      prevEl.innerHTML = data.previousMatches.map(m => `
+        <div class="match-card">
+          <div class="match-meta">
+            <span>${escapeHtml(m.Match_ID)} • ${escapeHtml(m.Match_Date)}</span>
+            <span style="color: var(--accent);">LOCKED</span>
+          </div>
+          <div style="text-align: center; font-weight: 700;">
+            ${escapeHtml(m.Home_Club)} <span class="score-box" style="padding: 0.15rem 0.5rem; margin: 0 0.35rem;">${escapeHtml(m.Home_Score)} - ${escapeHtml(m.Away_Score)}</span> ${escapeHtml(m.Away_Club)}
+          </div>
+        </div>
+      `).join('');
+    }
+  }
+
+  async function handlePlayerScoreSubmit(e, matchId) {
+    e.preventDefault();
+    const homeScore = document.getElementById('homeScore_' + matchId).value;
+    const awayScore = document.getElementById('awayScore_' + matchId).value;
+
+    if (!confirm(`Confirm final score ${homeScore} - ${awayScore} for ${matchId}? Once submitted, it cannot be changed.`)) {
+      return;
+    }
+
+    try {
+      const res = await callServer('submitPlayerMatchResult', APP_STATE.sessionToken, matchId, homeScore, awayScore);
+      showToast(res.message);
+      loadPlayerDashboard();
+    } catch (err) {
+      showToast(err.message || 'Score submission failed.', true);
+    }
+  }
+
+  /* =========================================================
+     4. ADMINISTRATOR DASHBOARD & CRUD HANDLERS
+  ========================================================= */
+  function switchAdminTab(tabId, btnEl) {
+    document.querySelectorAll('.admin-tab-panel').forEach(p => p.classList.add('hidden'));
+    document.querySelectorAll('.sub-tab-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById(tabId).classList.remove('hidden');
+    if (btnEl) btnEl.classList.add('active');
+  }
+
+  async function loadAdminDashboard() {
+    if (!APP_STATE.sessionToken) {
+      navigateTo('login');
+      return;
+    }
+    try {
+      const data = await callServer('getAdminDashboardData', APP_STATE.sessionToken);
+      APP_STATE.adminData = data;
+      renderAdminDashboard(data);
+    } catch (err) {
+      showToast('Admin Load Error: ' + (err.message || err), true);
+    }
+  }
+
+  function populateAutoFixtureDateDropdowns() {
+    const startSel = document.getElementById('autoStartDate');
+    const endSel = document.getElementById('autoEndDate');
+    if (!startSel || !endSel) return;
+
+    const existingStart = startSel.value;
+    const existingEnd = endSel.value;
+
+    const options = [];
+    const now = new Date();
+    for (let i = 0; i < 45; i++) {
+      const d = new Date(now.getTime() + i * 24 * 60 * 60 * 1000);
+      const iso = d.toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
+      const label = d.toLocaleDateString('en-US', {
+        timeZone: 'Asia/Dhaka',
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric'
+      });
+      options.push(`<option value="${iso}">${iso} (${label})</option>`);
+    }
+
+    startSel.innerHTML = options.join('');
+    endSel.innerHTML = options.join('');
+
+    if (existingStart) startSel.value = existingStart;
+    if (existingEnd) {
+      endSel.value = existingEnd;
+    } else if (endSel.options.length > 5) {
+      endSel.selectedIndex = 5;
+    }
+
+    updateAutoFixturePreview();
+  }
+
+  function updateAutoFixturePreview() {
+    const badge = document.getElementById('autoFixtureSummaryBadge');
+    if (!badge || !APP_STATE.adminData) return;
+    const activeCount = APP_STATE.adminData.teams.filter(t => t.Status === 'ACTIVE').length;
+    const plays = parseInt(document.getElementById('autoPlayPerTeam').value, 10) || 1;
+    if (activeCount < 2) {
+      badge.textContent = 'Register at least 2 active teams first';
+      return;
+    }
+    const matchesPerTeam = (activeCount - 1) * plays;
+    const totalMatches = (activeCount * matchesPerTeam) / 2;
+    badge.textContent = `${activeCount} Teams • ${matchesPerTeam} Matches/Team • ${totalMatches} Total Matches`;
+  }
+
+  function renderAdminDashboard(data) {
+    const activeTeams = data.teams.filter(t => t.Status === 'ACTIVE');
+    const allTeamsOptionsHtml = data.teams.map(
+      t => `<option value="${escapeHtml(t.Team_ID)}">${escapeHtml(t.Team_ID)}: ${escapeHtml(t.Club_Name)} (${escapeHtml(t.Player_Name)})</option>`
+    ).join('');
+    const activeTeamOptionsHtml = activeTeams.map(
+      t => `<option value="${escapeHtml(t.Team_ID)}">${escapeHtml(t.Club_Name)} (${escapeHtml(t.Player_Name)})</option>`
+    ).join('');
+
+    document.getElementById('fixHomeTeam').innerHTML = activeTeamOptionsHtml;
+    document.getElementById('fixAwayTeam').innerHTML = activeTeamOptionsHtml;
+    document.getElementById('newAccountTeamId').innerHTML = activeTeamOptionsHtml;
+    document.getElementById('editUserTeamIdField').innerHTML = allTeamsOptionsHtml;
+
+    populateAutoFixtureDateDropdowns();
+
+    // Show or hide Admin Knockout generator card based on Tournament Format
+    const isLeagueOnly = data.settings && String(data.settings.Tournament_Format || 'KNOCKOUT').toUpperCase() === 'LEAGUE_ONLY';
+    const koCard = document.getElementById('adminKnockoutCard');
+    if (koCard) koCard.classList.toggle('hidden', isLeagueOnly);
+
+    const koGateEl = document.getElementById('adminKnockoutGateStatus');
+    const koDateEl = document.getElementById('knockoutMatchDate');
+    if (koDateEl && !koDateEl.value) {
+      koDateEl.value = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
+    }
+    if (koGateEl && data.knockout) {
+      if (data.knockout.allLeagueCompleted) {
+        koGateEl.style.color = 'var(--success)';
+        koGateEl.textContent = '✅ UNLOCKED — All League Matches Completed';
+      } else {
+        koGateEl.style.color = 'var(--warning)';
+        koGateEl.textContent = `🔒 LOCKED — ${data.knockout.leagueMatchesCompleted}/${data.knockout.leagueMatchesTotal} League Matches Completed`;
+      }
+    }
+
+    document.getElementById('adminTeamsTableBody').innerHTML = data.teams.map(t => `
+      <tr>
+        <td>${escapeHtml(t.Team_ID)}</td>
+        <td>
+          <div class="club-cell">
+            <img class="club-mini-logo zoomable-photo" data-caption="${escapeHtml(t.Club_Name)} (Club Logo)" src="${escapeHtml(t.Club_Photo || DEFAULT_AVATAR)}" onerror="handleImgError(this)">
+            <span>${escapeHtml(t.Club_Name)}</span>
+          </div>
+        </td>
+        <td>
+          <div class="club-cell">
+            <img class="club-mini-logo zoomable-photo" data-caption="${escapeHtml(t.Player_Name)}" src="${escapeHtml(t.Player_Photo || DEFAULT_AVATAR)}" onerror="handleImgError(this)">
+            <span>${escapeHtml(t.Player_Name)}</span>
+          </div>
+        </td>
+        <td>${escapeHtml(t.User_ID)}</td>
+        <td>${escapeHtml(t.Mobile_Number || '-')}</td>
+        <td>${t.Payment_Type ? `<strong>${escapeHtml(t.Payment_Type)}</strong>: ${escapeHtml(t.Payment_Ref || '-')}` : '-'}</td>
+        <td>${escapeHtml(t.Status)}</td>
+      </tr>
+    `).join('');
+
+    document.getElementById('adminUsersTableBody').innerHTML = data.users.map(u => `
+      <tr>
+        <td><strong>${escapeHtml(u.User_ID)}</strong></td>
+        <td>${escapeHtml(u.Team_ID)}</td>
+        <td>${u.Role === 'TEAM' ? `${escapeHtml(u.Club_Name)} (${escapeHtml(u.Player_Name)})` : 'System Admin'}</td>
+        <td>${escapeHtml(u.Role)}</td>
+        <td style="color: ${u.Account_Status === 'ACTIVE' ? 'var(--success)' : 'var(--danger)'};">${escapeHtml(u.Account_Status)}</td>
+        <td>${escapeHtml(u.Last_Login || 'Never')}</td>
+        <td style="display: flex; gap: 0.35rem; justify-content: center; flex-wrap: wrap;">
+          <button class="btn btn-success btn-sm" onclick="openEditUserCard('${escapeHtml(u.User_ID)}')">Edit</button>
+          <button class="btn btn-primary btn-sm" onclick="promptResetPassword('${escapeHtml(u.User_ID)}')">Reset Pwd</button>
+          <button class="btn btn-danger btn-sm" onclick="handleDeleteUser('${escapeHtml(u.User_ID)}')">Delete</button>
+        </td>
+      </tr>
+    `).join('');
+
+    document.getElementById('adminFixturesTableBody').innerHTML = data.matches.map(m => `
+      <tr>
+        <td><strong>${escapeHtml(m.Match_ID)}</strong></td>
+        <td><input type="date" id="editDate_${escapeHtml(m.Match_ID)}" value="${escapeHtml(m.Match_Date)}"></td>
+        <td>${escapeHtml(m.Home_Club)}</td>
+        <td>${escapeHtml(m.Away_Club)}</td>
+        <td>
+          <select id="editStatus_${escapeHtml(m.Match_ID)}">
+            <option value="Upcoming" ${m.Match_Status === 'Upcoming' ? 'selected' : ''}>Upcoming</option>
+            <option value="Live" ${m.Match_Status === 'Live' ? 'selected' : ''}>Live</option>
+            <option value="Completed" ${m.Match_Status === 'Completed' ? 'selected' : ''}>Completed</option>
+          </select>
+        </td>
+        <td>
+          <button class="btn btn-primary btn-sm" onclick="handleSaveFixtureEdit('${escapeHtml(m.Match_ID)}')">Update</button>
+          <button class="btn btn-danger btn-sm" onclick="handleDeleteFixture('${escapeHtml(m.Match_ID)}')">Delete</button>
+        </td>
+      </tr>
+    `).join('');
+
+    renderAdminResultsTable();
+
+    document.getElementById('adminRulesContainer').innerHTML = data.rules.map(r => `
+      <div class="match-card">
+        <div class="form-grid">
+          <div class="form-group">
+            <label>Title (${escapeHtml(r.Rule_ID)})</label>
+            <input type="text" id="editRuleTitle_${escapeHtml(r.Rule_ID)}" value="${escapeHtml(r.Rule_Title)}">
+          </div>
+          <div class="form-group">
+            <label>Order</label>
+            <input type="number" id="editRuleOrder_${escapeHtml(r.Rule_ID)}" value="${escapeHtml(r.Display_Order)}">
+          </div>
+          <div class="form-group">
+            <label>Status</label>
+            <select id="editRuleStatus_${escapeHtml(r.Rule_ID)}">
+              <option value="ENABLED" ${r.Status === 'ENABLED' ? 'selected' : ''}>ENABLED</option>
+              <option value="DISABLED" ${r.Status === 'DISABLED' ? 'selected' : ''}>DISABLED</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group" style="margin-top: 0.6rem;">
+          <label>Description</label>
+          <textarea id="editRuleDesc_${escapeHtml(r.Rule_ID)}" rows="2">${escapeHtml(r.Rule_Description)}</textarea>
+        </div>
+        <div style="margin-top: 0.7rem; display: flex; gap: 0.5rem;">
+          <button class="btn btn-primary btn-sm" onclick="handleUpdateRule('${escapeHtml(r.Rule_ID)}')">Save Changes</button>
+          <button class="btn btn-danger btn-sm" onclick="handleDeleteRule('${escapeHtml(r.Rule_ID)}')">Delete Rule</button>
+        </div>
+      </div>
+    `).join('');
+
+    const s = data.settings;
+    document.getElementById('setTournamentName').value = s.Tournament_Name || '';
+    document.getElementById('setTournamentFormat').value = s.Tournament_Format || 'KNOCKOUT';
+    document.getElementById('setStartDate').value = s.Tournament_Start_Date || '';
+    document.getElementById('setStatus').value = s.Tournament_Status || 'ONGOING';
+
+    const archiveLabelInput = document.getElementById('archiveSeasonLabelInput');
+    if (archiveLabelInput && !archiveLabelInput.value) {
+      archiveLabelInput.value = s.Tournament_Name || '';
+    }
+
+    const matchOpts = ['<option value="">-- Not Set Yet --</option>'].concat(
+      data.matches.map(m => `<option value="${escapeHtml(m.Match_ID)}" ${s.Final_Match_ID === m.Match_ID ? 'selected' : ''}>${escapeHtml(m.Match_ID)}: ${escapeHtml(m.Home_Club)} vs ${escapeHtml(m.Away_Club)}</option>`)
+    );
+    document.getElementById('setFinalMatchId').innerHTML = matchOpts.join('');
+
+    // Populate Registration Portal Control fields in Settings tab
+    const regActiveVal = String(s.Reg_Active || 'FALSE').toUpperCase();
+    document.getElementById('adminRegActiveSelect').value = regActiveVal;
+    document.getElementById('adminRegSeasonTitle').value = s.Next_Season_Title || '';
+    document.getElementById('adminRegStartInput').value = s.Reg_Start || '';
+    document.getElementById('adminRegEndInput').value = s.Reg_End || '';
+
+    const regEval = evaluateRegistrationWindow({
+      active: regActiveVal === 'TRUE',
+      start: s.Reg_Start || '',
+      end: s.Reg_End || ''
+    });
+    const adminRegBadge = document.getElementById('adminRegLiveStatusBadge');
+    if (adminRegBadge) {
+      adminRegBadge.style.color = regEval.isOpen ? 'var(--success)' : 'var(--warning)';
+      adminRegBadge.textContent = regEval.isOpen ? '✅ LIVE TO PUBLIC' : '🔒 ' + regEval.reason;
+    }
+  }
+
+  function renderAdminResultsTable() {
+    if (!APP_STATE.adminData) return;
+    const filter = document.getElementById('adminResultFilter').value;
+    const list = APP_STATE.adminData.matches.filter(m => filter === 'ALL' || m.Match_Status === filter);
+
+    document.getElementById('adminResultsTableBody').innerHTML = list.map(m => `
+      <tr>
+        <td><strong>${escapeHtml(m.Match_ID)}</strong></td>
+        <td>${escapeHtml(m.Match_Date)}</td>
+        <td>${escapeHtml(m.Home_Club)} vs ${escapeHtml(m.Away_Club)}</td>
+        <td><input type="number" id="resHome_${escapeHtml(m.Match_ID)}" value="${escapeHtml(m.Home_Score)}" min="0" max="99" style="width: 68px;"></td>
+        <td><input type="number" id="resAway_${escapeHtml(m.Match_ID)}" value="${escapeHtml(m.Away_Score)}" min="0" max="99" style="width: 68px;"></td>
+        <td>
+          <select id="resStatus_${escapeHtml(m.Match_ID)}">
+            <option value="Upcoming" ${m.Match_Status === 'Upcoming' ? 'selected' : ''}>Upcoming</option>
+            <option value="Live" ${m.Match_Status === 'Live' ? 'selected' : ''}>Live</option>
+            <option value="Completed" ${m.Match_Status === 'Completed' ? 'selected' : ''}>Completed</option>
+          </select>
+        </td>
+        <td>${escapeHtml(m.Submitted_By || '-')}</td>
+        <td>
+          <button class="btn btn-success btn-sm" onclick="handleAdminSaveResult('${escapeHtml(m.Match_ID)}')">Finalize</button>
+        </td>
+      </tr>
+    `).join('');
+  }
+
+  /* Admin Form Actions */
+  async function handleRegisterTeam(e) {
+    e.preventDefault();
+    try {
+      setLoading(true);
+      const playerFile = await readPlayerPhotoWithBgRemoval(document.getElementById('regPlayerPhoto'));
+      const clubFile = await readFileAsBase64(document.getElementById('regClubPhoto'));
+
+      const payload = {
+        playerName: document.getElementById('regPlayerName').value.trim(),
+        clubName: document.getElementById('regClubName').value.trim(),
+        userId: document.getElementById('regUserId').value.trim(),
+        initialPassword: document.getElementById('regPassword').value,
+        playerPhotoBase64: playerFile ? playerFile.base64 : '',
+        playerPhotoMime: playerFile ? playerFile.mimeType : '',
+        clubPhotoBase64: clubFile ? clubFile.base64 : '',
+        clubPhotoMime: clubFile ? clubFile.mimeType : ''
+      };
+
+      const res = await callServer('registerTeam', APP_STATE.sessionToken, payload);
+      showToast(res.message);
+      document.getElementById('teamRegForm').reset();
+      loadAdminDashboard();
+    } catch (err) {
+      setLoading(false);
+      showToast(err.message || 'Team registration failed.', true);
+    }
+  }
+
+  function toggleTeamSelectForUser() {
+    const role = document.getElementById('newAccountRole').value;
+    const grp = document.getElementById('newAccountTeamGroup');
+    if (role === 'TEAM') grp.classList.remove('hidden');
+    else grp.classList.add('hidden');
+  }
+
+  async function handleAdminAddUser(e) {
+    e.preventDefault();
+    try {
+      const payload = {
+        userId: document.getElementById('newAccountUserId').value.trim(),
+        password: document.getElementById('newAccountPassword').value,
+        role: document.getElementById('newAccountRole').value,
+        teamId: document.getElementById('newAccountTeamId').value
+      };
+      const res = await callServer('adminAddUser', APP_STATE.sessionToken, payload);
+      showToast(res.message);
+      document.getElementById('addUserForm').reset();
+      toggleTeamSelectForUser();
+      loadAdminDashboard();
+    } catch (err) {
+      showToast(err.message || 'Failed to add user.', true);
+    }
+  }
+
+  function openEditUserCard(userId) {
+    if (!APP_STATE.adminData) return;
+    const user = APP_STATE.adminData.users.find(u => u.User_ID === userId);
+    if (!user) return;
+
+    document.getElementById('editUserIdField').value = user.User_ID;
+    document.getElementById('editUserRoleField').value = user.Role;
+    document.getElementById('editUserTeamIdField').value = user.Team_ID || '';
+    document.getElementById('editUserClubField').value = user.Club_Name || '';
+    document.getElementById('editUserPlayerField').value = user.Player_Name || '';
+    document.getElementById('editUserStatusField').value = user.Account_Status;
+    document.getElementById('editUserNewPwdField').value = '';
+
+    const pInput = document.getElementById('editUserPlayerPhoto');
+    const cInput = document.getElementById('editUserClubPhoto');
+    const pPrev = document.getElementById('editUserPlayerPhotoPreview');
+    const cPrev = document.getElementById('editUserClubPhotoPreview');
+    if (pInput) pInput.value = '';
+    if (cInput) cInput.value = '';
+    if (pPrev) pPrev.src = user.Player_Photo || DEFAULT_AVATAR;
+    if (cPrev) cPrev.src = user.Club_Photo || DEFAULT_AVATAR;
+
+    toggleEditUserTeamFields();
+    const card = document.getElementById('editUserCard');
+    card.classList.remove('hidden');
+    card.scrollIntoView({ behavior: 'smooth' });
+  }
+
+  function closeEditUserCard() {
+    document.getElementById('editUserCard').classList.add('hidden');
+  }
+
+  function toggleEditUserTeamFields() {
+    const isTeam = document.getElementById('editUserRoleField').value === 'TEAM';
+    [
+      'editUserTeamIdGroup',
+      'editUserClubGroup',
+      'editUserPlayerGroup',
+      'editUserPlayerPhotoGroup',
+      'editUserClubPhotoGroup'
+    ].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) {
+        if (isTeam) el.classList.remove('hidden');
+        else el.classList.add('hidden');
+      }
+    });
+  }
+
+  async function handleSaveEditedUser(e) {
+    e.preventDefault();
+    try {
+      setLoading(true);
+      const playerFile = await readPlayerPhotoWithBgRemoval(document.getElementById('editUserPlayerPhoto'));
+      const clubFile = await readFileAsBase64(document.getElementById('editUserClubPhoto'));
+
+      const payload = {
+        userId: document.getElementById('editUserIdField').value,
+        role: document.getElementById('editUserRoleField').value,
+        teamId: document.getElementById('editUserTeamIdField').value,
+        clubName: document.getElementById('editUserClubField').value.trim(),
+        playerName: document.getElementById('editUserPlayerField').value.trim(),
+        accountStatus: document.getElementById('editUserStatusField').value,
+        newPassword: document.getElementById('editUserNewPwdField').value,
+        playerPhotoBase64: playerFile ? playerFile.base64 : '',
+        playerPhotoMime: playerFile ? playerFile.mimeType : '',
+        clubPhotoBase64: clubFile ? clubFile.base64 : '',
+        clubPhotoMime: clubFile ? clubFile.mimeType : ''
+      };
+      const res = await callServer('adminEditUserRecord', APP_STATE.sessionToken, payload);
+      showToast(res.message);
+      closeEditUserCard();
+      loadAdminDashboard();
+    } catch (err) {
+      setLoading(false);
+      showToast(err.message || 'Failed to save user corrections.', true);
+    }
+  }
+
+  async function promptResetPassword(userId) {
+    const newPwd = prompt('Enter new password for User ID "' + userId + '" (min 4 characters):');
+    if (!newPwd) return;
+    try {
+      const res = await callServer('adminResetUserPassword', APP_STATE.sessionToken, userId, newPwd);
+      showToast(res.message);
+    } catch (err) {
+      showToast(err.message || 'Password reset failed.', true);
+    }
+  }
+
+  async function handleDeleteUser(userId) {
+    if (!confirm('Permanently delete User ID "' + userId + '", their team, and their Google Drive photos?')) return;
+    try {
+      const res = await callServer('adminDeleteUser', APP_STATE.sessionToken, userId);
+      showToast(res.message);
+      loadAdminDashboard();
+    } catch (err) {
+      showToast(err.message || 'Delete user failed.', true);
+    }
+  }
+
+  async function handleGenerateAutoFixtures(e) {
+    e.preventDefault();
+    const startDate = document.getElementById('autoStartDate').value;
+    const endDate = document.getElementById('autoEndDate').value;
+    const playsPerOpponent = document.getElementById('autoPlayPerTeam').value;
+
+    if (endDate < startDate) {
+      showToast('End Date cannot be earlier than Start Date.', true);
+      return;
+    }
+
+    if (!confirm(`Generate fixtures from ${startDate} to ${endDate} with ${playsPerOpponent} match(es) per opponent?`)) {
+      return;
+    }
+
+    try {
+      const res = await callServer('generateAutoFixtures', APP_STATE.sessionToken, {
+        startDate: startDate,
+        endDate: endDate,
+        playsPerOpponent: playsPerOpponent
+      });
+      showToast(res.message);
+      loadAdminDashboard();
+    } catch (err) {
+      showToast(err.message || 'Automatic fixture generation failed.', true);
+    }
+  }
+
+  async function handleGenerateSemiFinals() {
+    const pairingFormat = document.getElementById('sfPairingFormat').value;
+    const matchDate = document.getElementById('knockoutMatchDate').value;
+    if (!confirm('Generate Semi-Finals (SF-1 & SF-2) from the current Top 4 League Standings?')) return;
+    try {
+      const res = await callServer('generateSemiFinalsFromStandings', APP_STATE.sessionToken, {
+        pairingFormat: pairingFormat,
+        matchDate: matchDate
+      });
+      showToast(res.message);
+      loadAdminDashboard();
+    } catch (err) {
+      showToast(err.message || 'Could not generate Semi-Finals.', true);
+    }
+  }
+
+  async function handleGenerateGrandFinal() {
+    const matchDate = document.getElementById('knockoutMatchDate').value;
+    if (!confirm('Generate the Grand Final from the Semi-Final winners?')) return;
+    try {
+      const res = await callServer('generateGrandFinalFromSemiFinals', APP_STATE.sessionToken, {
+        matchDate: matchDate
+      });
+      showToast(res.message);
+      loadAdminDashboard();
+    } catch (err) {
+      showToast(err.message || 'Could not generate Grand Final.', true);
+    }
+  }
+
+  async function handleCreateFixture(e) {
+    e.preventDefault();
+    try {
+      const payload = {
+        matchDate: document.getElementById('fixDate').value,
+        homeTeamId: document.getElementById('fixHomeTeam').value,
+        awayTeamId: document.getElementById('fixAwayTeam').value,
+        matchStatus: document.getElementById('fixStatus').value
+      };
+      const res = await callServer('createMatchFixture', APP_STATE.sessionToken, payload);
+      showToast(res.message);
+      loadAdminDashboard();
+    } catch (err) {
+      showToast(err.message || 'Fixture creation failed.', true);
+    }
+  }
+
+  async function handleSaveFixtureEdit(matchId) {
+    try {
+      const payload = {
+        matchId: matchId,
+        matchDate: document.getElementById('editDate_' + matchId).value,
+        matchStatus: document.getElementById('editStatus_' + matchId).value
+      };
+      const res = await callServer('updateMatchFixture', APP_STATE.sessionToken, payload);
+      showToast(res.message);
+      loadAdminDashboard();
+    } catch (err) {
+      showToast(err.message || 'Fixture update failed.', true);
+    }
+  }
+
+  async function handleDeleteFixture(matchId) {
+    if (!confirm('Delete match ' + matchId + '?')) return;
+    try {
+      const res = await callServer('deleteMatchFixture', APP_STATE.sessionToken, matchId);
+      showToast(res.message);
+      loadAdminDashboard();
+    } catch (err) {
+      showToast(err.message || 'Delete fixture failed.', true);
+    }
+  }
+
+  async function handleAdminSaveResult(matchId) {
+    try {
+      const payload = {
+        matchId: matchId,
+        homeScore: document.getElementById('resHome_' + matchId).value,
+        awayScore: document.getElementById('resAway_' + matchId).value,
+        matchStatus: document.getElementById('resStatus_' + matchId).value
+      };
+      const res = await callServer('adminUpdateMatchResult', APP_STATE.sessionToken, payload);
+      showToast(res.message);
+      loadAdminDashboard();
+    } catch (err) {
+      showToast(err.message || 'Failed to update match result.', true);
+    }
+  }
+
+  async function handleAdminAddRule(e) {
+    e.preventDefault();
+    try {
+      const payload = {
+        ruleTitle: document.getElementById('ruleTitleInput').value.trim(),
+        ruleDescription: document.getElementById('ruleDescInput').value.trim(),
+        displayOrder: document.getElementById('ruleOrderInput').value,
+        status: document.getElementById('ruleStatusInput').value
+      };
+      const res = await callServer('adminAddRule', APP_STATE.sessionToken, payload);
+      showToast(res.message);
+      document.getElementById('addRuleForm').reset();
+      loadAdminDashboard();
+    } catch (err) {
+      showToast(err.message || 'Failed to add rule.', true);
+    }
+  }
+
+  async function handleUpdateRule(ruleId) {
+    try {
+      const payload = {
+        ruleId: ruleId,
+        ruleTitle: document.getElementById('editRuleTitle_' + ruleId).value.trim(),
+        ruleDescription: document.getElementById('editRuleDesc_' + ruleId).value.trim(),
+        displayOrder: document.getElementById('editRuleOrder_' + ruleId).value,
+        status: document.getElementById('editRuleStatus_' + ruleId).value
+      };
+      const res = await callServer('adminUpdateRule', APP_STATE.sessionToken, payload);
+      showToast(res.message);
+      loadAdminDashboard();
+    } catch (err) {
+      showToast(err.message || 'Rule update failed.', true);
+    }
+  }
+
+  async function handleDeleteRule(ruleId) {
+    if (!confirm('Delete rule ' + ruleId + '?')) return;
+    try {
+      const res = await callServer('adminDeleteRule', APP_STATE.sessionToken, ruleId);
+      showToast(res.message);
+      loadAdminDashboard();
+    } catch (err) {
+      showToast(err.message || 'Delete rule failed.', true);
+    }
+  }
+
+  async function handleSaveSettings(e) {
+    e.preventDefault();
+    try {
+      const logoFile = await readFileAsBase64(document.getElementById('setLogoFile'));
+      const payload = {
+        Tournament_Name: document.getElementById('setTournamentName').value.trim(),
+        Tournament_Format: document.getElementById('setTournamentFormat').value,
+        Tournament_Start_Date: document.getElementById('setStartDate').value,
+        Tournament_Status: document.getElementById('setStatus').value,
+        Final_Match_ID: document.getElementById('setFinalMatchId').value,
+        Logo_Base64: logoFile ? logoFile.base64 : '',
+        Logo_MimeType: logoFile ? logoFile.mimeType : ''
+      };
+      const res = await callServer('updateTournamentSettings', APP_STATE.sessionToken, payload);
+      showToast(res.message);
+      loadAdminDashboard();
+    } catch (err) {
+      showToast(err.message || 'Failed to update settings.', true);
+    }
+  }
+
+  /* =========================================================
+     5. PUBLIC REGISTRATION PORTAL, COUNTDOWN & CHAMPIONS HISTORY
+  ========================================================= */
+  function evaluateRegistrationWindow(regConfig) {
+    if (!regConfig || !regConfig.active) {
+      return { status: 'DISABLED', isOpen: false, targetMs: null, reason: 'Registration is currently closed.' };
+    }
+
+    const now = Date.now();
+    const startMs = regConfig.start ? new Date(regConfig.start + '+06:00').getTime() : null;
+    const endMs = regConfig.end ? new Date(regConfig.end + '+06:00').getTime() : null;
+
+    if (startMs && !isNaN(startMs) && now < startMs) {
+      return {
+        status: 'UPCOMING',
+        isOpen: false,
+        targetMs: startMs,
+        reason: 'Opens on ' + regConfig.start.replace('T', ' ') + ' (Asia/Dhaka)'
+      };
+    }
+    if (endMs && !isNaN(endMs) && now > endMs) {
+      return {
+        status: 'EXPIRED',
+        isOpen: false,
+        targetMs: null,
+        reason: 'Closed on ' + regConfig.end.replace('T', ' ') + ' (Asia/Dhaka)'
+      };
+    }
+
+    return {
+      status: 'OPEN',
+      isOpen: true,
+      targetMs: endMs && !isNaN(endMs) ? endMs : null,
+      reason: regConfig.end ? 'Open until ' + regConfig.end.replace('T', ' ') + ' (Asia/Dhaka)' : 'Open Now'
+    };
+  }
+
+  function startRegistrationCountdown(targetMs) {
+    if (regCountdownInterval) clearInterval(regCountdownInterval);
+
+    const updateDigits = () => {
+      if (!targetMs) {
+        ['cdDays', 'cdHours', 'cdMins', 'cdSecs'].forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.textContent = '00';
+        });
+        return;
+      }
+
+      const diff = targetMs - Date.now();
+      if (diff <= 0) {
+        clearInterval(regCountdownInterval);
+        if (APP_STATE.publicData) syncRegistrationAndHistoryUI(APP_STATE.publicData);
+        return;
+      }
+
+      const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+      const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
+      const mins = Math.floor((diff / (1000 * 60)) % 60);
+      const secs = Math.floor((diff / 1000) % 60);
+
+      document.getElementById('cdDays').textContent = String(days).padStart(2, '0');
+      document.getElementById('cdHours').textContent = String(hours).padStart(2, '0');
+      document.getElementById('cdMins').textContent = String(mins).padStart(2, '0');
+      document.getElementById('cdSecs').textContent = String(secs).padStart(2, '0');
+    };
+
+    updateDigits();
+    regCountdownInterval = setInterval(updateDigits, 1000);
+  }
+
+  function syncRegistrationAndHistoryUI(data) {
+    const regBtn = document.getElementById('navRegisterBtn');
+    const homeBanner = document.getElementById('homeRegistrationBanner');
+    const regConfig = data.registrationConfig;
+    const regState = evaluateRegistrationWindow(regConfig);
+
+    if (regBtn) {
+      if (regState.isOpen) regBtn.classList.remove('hidden');
+      else regBtn.classList.add('hidden');
+    }
+
+    if (homeBanner) {
+      if (regState.status === 'OPEN' || regState.status === 'UPCOMING') {
+        homeBanner.classList.remove('hidden');
+        document.getElementById('homeRegTitle').textContent =
+          (regConfig && regConfig.seasonTitle) || 'Tournament Registration Portal';
+        document.getElementById('homeRegSubtitle').textContent = regState.reason;
+
+        const pill = document.getElementById('homeRegStatusPill');
+        const timerLabel = document.getElementById('homeRegTimerLabel');
+        const actionBtn = document.getElementById('homeRegActionBtn');
+
+        if (regState.status === 'OPEN') {
+          pill.textContent = '● REGISTRATION OPEN NOW';
+          timerLabel.textContent = 'CLOSES IN';
+          actionBtn.disabled = false;
+          actionBtn.textContent = '📝 Register Now';
+        } else {
+          pill.textContent = '⏳ REGISTRATION OPENING SOON';
+          timerLabel.textContent = 'OPENS IN';
+          actionBtn.disabled = true;
+          actionBtn.textContent = '🔒 Opening Soon';
+        }
+
+        startRegistrationCountdown(regState.targetMs);
+      } else {
+        homeBanner.classList.add('hidden');
+        if (regCountdownInterval) clearInterval(regCountdownInterval);
+      }
+    }
+
+    const titleEl = document.getElementById('pubRegTitle');
+    const badgeEl = document.getElementById('pubRegWindowBadge');
+    const noteEl = document.getElementById('pubRegWindowNote');
+    const submitBtn = document.getElementById('btnSubmitPublicReg');
+
+    if (regConfig && titleEl) {
+      titleEl.textContent = '📝 ' + (regConfig.seasonTitle || 'Tournament Registration Portal');
+    }
+    if (badgeEl) {
+      badgeEl.textContent = regState.isOpen ? '● OPEN NOW' : '🔒 CLOSED';
+    }
+    if (noteEl) {
+      noteEl.textContent = regState.reason;
+    }
+    if (submitBtn) {
+      submitBtn.disabled = !regState.isOpen;
+    }
+
+    renderChampionsHistoryGrid(data.championsHistory || []);
+  }
+
+  function handlePaymentTypeChange() {
+    const type = document.getElementById('pubRegPaymentType').value;
+    const group = document.getElementById('pubRegPaymentRefGroup');
+    const label = document.getElementById('pubRegPaymentRefLabel');
+    const input = document.getElementById('pubRegPaymentRef');
+
+    if (!type) {
+      group.classList.add('hidden');
+      input.required = false;
+      input.value = '';
+      return;
+    }
+
+    group.classList.remove('hidden');
+    input.required = true;
+    if (type === 'Bkash') {
+      label.textContent = '6. Bkash Transaction ID *';
+      input.placeholder = 'e.g. 9K7A2B4C1D';
+    } else {
+      label.textContent = '6. Provided Name (Cash Handover) *';
+      input.placeholder = 'Enter name of person who received Cash';
+    }
+  }
+
+  function previewSelectedImage(fileInput, previewImgId) {
+    const previewEl = document.getElementById(previewImgId);
+    if (!previewEl) return;
+    const file = fileInput && fileInput.files && fileInput.files[0];
+    if (!file) {
+      previewEl.src = DEFAULT_AVATAR;
+      delete previewEl.dataset.hasCustom;
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = e => {
+      previewEl.src = e.target.result;
+      previewEl.dataset.hasCustom = '1';
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function handlePublicSelfRegister(e) {
+    e.preventDefault();
+    try {
+      setLoading(true);
+      const playerFile = await readPlayerPhotoWithBgRemoval(document.getElementById('pubRegPlayerPhoto'));
+      const clubFile = await readFileAsBase64(document.getElementById('pubRegClubPhoto'));
+
+      const registeredUserId = document.getElementById('pubRegUserId').value.trim();
+
+      const payload = {
+        playerName: document.getElementById('pubRegPlayerName').value.trim(),
+        clubName: document.getElementById('pubRegClubName').value.trim(),
+        userId: registeredUserId,
+        initialPassword: document.getElementById('pubRegPassword').value,
+        paymentType: document.getElementById('pubRegPaymentType').value,
+        paymentRef: document.getElementById('pubRegPaymentRef').value.trim(),
+        mobileNumber: document.getElementById('pubRegMobileNumber').value.trim(),
+        playerPhotoBase64: playerFile ? playerFile.base64 : '',
+        playerPhotoMime: playerFile ? playerFile.mimeType : '',
+        clubPhotoBase64: clubFile ? clubFile.base64 : '',
+        clubPhotoMime: clubFile ? clubFile.mimeType : ''
+      };
+
+      const res = await callServer('submitPublicTeamRegistration', payload);
+      showToast(res.message);
+      document.getElementById('publicSelfRegForm').reset();
+      handlePaymentTypeChange();
+      document.getElementById('pubRegPlayerPreview').src = DEFAULT_AVATAR;
+      document.getElementById('pubRegClubPreview').src = DEFAULT_AVATAR;
+      navigateTo('login');
+      const loginUserInput = document.getElementById('loginUserId');
+      if (loginUserInput) loginUserInput.value = registeredUserId;
+    } catch (err) {
+      setLoading(false);
+      showToast(err.message || 'Registration failed.', true);
+    }
+  }
+
+  function renderChampionsHistoryGrid(historyList) {
+    const grid = document.getElementById('championsHistoryGrid');
+    if (!grid) return;
+
+    if (!historyList.length) {
+      grid.innerHTML = '<p style="color: var(--text-muted);">No past champions archived yet. Once a tournament finishes, save the Champion to the Hall of Fame in Admin Settings.</p>';
+      return;
+    }
+
+    grid.innerHTML = historyList.map(item => `
+      <div class="history-champ-card">
+        <div class="history-top-bar">
+          <span>🏆 ${escapeHtml(item.Tournament_Name)}</span>
+          <span>📅 ${escapeHtml(item.Crowned_Date)}</span>
+        </div>
+        <div class="history-hero-row">
+          <img src="${escapeHtml(item.Player_Photo || DEFAULT_AVATAR)}" class="history-player-img zoomable-photo" data-caption="${escapeHtml(item.Champion_Player)} (${escapeHtml(item.Tournament_Name)} Champion)" onerror="handleImgError(this)">
+          <div>
+            <div style="display: flex; align-items: center; gap: 0.45rem;">
+              <img src="${escapeHtml(item.Club_Photo || DEFAULT_AVATAR)}" class="history-club-badge" onerror="handleImgError(this)">
+              <h3 style="font-size: 1.15rem; color: var(--gold);">${escapeHtml(item.Champion_Club)}</h3>
+            </div>
+            <div style="font-weight: 700; color: #fff; margin-top: 2px;">Manager: ${escapeHtml(item.Champion_Player)}</div>
+            <div style="font-size: 0.78rem; color: var(--accent); margin-top: 3px;">${escapeHtml(item.Final_Score)}</div>
+          </div>
+        </div>
+        <div class="history-footer-meta">
+          <span>🥈 Runner-Up: <strong>${escapeHtml(item.Runner_Up_Club)}</strong> (${escapeHtml(item.Runner_Up_Player)})</span>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  async function handleAdminSaveRegistrationConfig(e) {
+    e.preventDefault();
+    const regActive = document.getElementById('adminRegActiveSelect').value === 'TRUE';
+    const nextSeasonTitle = document.getElementById('adminRegSeasonTitle').value.trim();
+    const regStart = document.getElementById('adminRegStartInput').value;
+    const regEnd = document.getElementById('adminRegEndInput').value;
+
+    if (regActive && (!regStart || !regEnd)) {
+      showToast('Please select both Start Date & Time and End Date & Time.', true);
+      return;
+    }
+    if (regStart && regEnd && regEnd <= regStart) {
+      showToast('Registration End Date & Time must be after Start Date & Time.', true);
+      return;
+    }
+
+    try {
+      const res = await callServer('updateRegistrationSettings', APP_STATE.sessionToken, {
+        regActive,
+        nextSeasonTitle,
+        regStart,
+        regEnd
+      });
+      showToast(res.message);
+      loadAdminDashboard();
+    } catch (err) {
+      showToast(err.message || 'Failed to save registration window.', true);
+    }
+  }
+
+  async function handleArchiveChampionToHistory() {
+    const seasonLabel = document.getElementById('archiveSeasonLabelInput').value.trim();
+    if (!confirm('Copy the Champion photos into the "Hall of Fame" Drive folder and save to Champions History?')) return;
+    try {
+      const res = await callServer('archiveCurrentChampion', APP_STATE.sessionToken, seasonLabel);
+      showToast(res.message);
+      loadPublicDashboard();
+    } catch (err) {
+      showToast(err.message || 'Could not archive champion.', true);
+    }
+  }
+</script>

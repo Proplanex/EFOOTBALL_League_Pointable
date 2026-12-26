@@ -1,5 +1,6 @@
 import { Lock } from 'lucide-react';
 import { ClubCrest } from './ClubCrest';
+import { usePhotoZoom } from './PhotoZoom';
 import { formatDhakaDateLabel } from '../lib/dhakaTime';
 import type { MatchRecord, Team } from '../types/tournament';
 
@@ -10,6 +11,7 @@ interface MatchCardProps {
 }
 
 export function MatchCard({ match, teamsById, compact = false }: MatchCardProps) {
+  const { openZoom } = usePhotoZoom();
   const home = teamsById.get(match.homeTeamId);
   const away = teamsById.get(match.awayTeamId);
   if (!home || !away) return null;
@@ -69,7 +71,15 @@ export function MatchCard({ match, teamsById, compact = false }: MatchCardProps)
       <div className={`grid grid-cols-[1fr_auto_1fr] items-center gap-3 ${compact ? 'mt-3.5' : 'mt-4'}`}>
         {/* Home Team */}
         <div className="flex items-center gap-2.5 min-w-0">
-          <ClubCrest team={home} size={compact ? 'sm' : 'md'} />
+          <button
+            type="button"
+            onClick={() =>
+              home.clubPhotoUrl && openZoom(home.clubPhotoUrl, `${home.clubName} Crest`)
+            }
+            className={`shrink-0 ${home.clubPhotoUrl ? 'cursor-pointer' : 'cursor-default'}`}
+          >
+            <ClubCrest team={home} size={compact ? 'sm' : 'md'} />
+          </button>
           <div className="min-w-0">
             <p className="font-semibold text-slate-100 text-sm truncate">{home.clubName}</p>
             <p className="text-xs text-slate-400 truncate">{home.playerName}</p>
@@ -101,7 +111,15 @@ export function MatchCard({ match, teamsById, compact = false }: MatchCardProps)
             <p className="font-semibold text-slate-100 text-sm truncate">{away.clubName}</p>
             <p className="text-xs text-slate-400 truncate">{away.playerName}</p>
           </div>
-          <ClubCrest team={away} size={compact ? 'sm' : 'md'} />
+          <button
+            type="button"
+            onClick={() =>
+              away.clubPhotoUrl && openZoom(away.clubPhotoUrl, `${away.clubName} Crest`)
+            }
+            className={`shrink-0 ${away.clubPhotoUrl ? 'cursor-pointer' : 'cursor-default'}`}
+          >
+            <ClubCrest team={away} size={compact ? 'sm' : 'md'} />
+          </button>
         </div>
       </div>
 

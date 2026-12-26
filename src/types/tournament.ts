@@ -3,6 +3,8 @@ export type MatchStage = 'LEAGUE' | 'SEMI_FINAL' | 'FINAL';
 export type ChampionMode = 'LEAGUE_ONLY' | 'KNOCKOUT';
 export type TournamentStatus = 'REGISTRATION' | 'ACTIVE' | 'COMPLETED';
 export type UserRole = 'admin' | 'player';
+export type PaymentType = 'Free' | 'Bkash' | 'Cash';
+export type PairingFormat = '1v3_2v4' | '1v4_2v3';
 
 export interface UserProfile {
   uid: string;
@@ -24,6 +26,26 @@ export interface Team {
   playerPhotoUrl: string;
   status: string;
   ownerUserId: string | null;
+  mobileNumber?: string;
+  paymentType?: string;
+  paymentRef?: string;
+}
+
+export interface PortalUserRow {
+  accountId: string;
+  role: 'ADMIN' | 'TEAM';
+  teamId: string | null;
+  clubName: string;
+  playerName: string;
+  efootballUserId: string;
+  mobileNumber: string;
+  paymentType: string;
+  paymentRef: string;
+  clubPhotoUrl: string;
+  playerPhotoUrl: string;
+  status: string;
+  isActive: boolean;
+  createdAt: string;
 }
 
 export interface MatchRecord {
@@ -69,6 +91,11 @@ export interface TournamentSettings {
   registrationOpensAt: string;
   giftNote: string;
   adminName: string;
+  startDate?: string | null;
+  regActive?: boolean;
+  regSeasonTitle?: string;
+  regStart?: string | null;
+  regEnd?: string | null;
 }
 
 export interface RuleItem {
@@ -88,6 +115,9 @@ export interface HallOfFameEntry {
   runnerUpClub: string;
   runnerUpPlayer: string;
   photoUrl: string;
+  clubPhotoUrl?: string;
+  runnerUpPhotoUrl?: string;
+  runnerUpClubPhotoUrl?: string;
   scoreline: string;
   notes: string;
 }
@@ -101,6 +131,7 @@ export interface TournamentSnapshot {
   matches: MatchRecord[];
   standings: StandingRow[];
   rules: RuleItem[];
+  allRules?: RuleItem[];
   hallOfFame: HallOfFameEntry[];
   kpis: {
     totalTeams: number;

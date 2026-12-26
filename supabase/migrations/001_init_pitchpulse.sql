@@ -1,5 +1,6 @@
 -- PitchPulse OS — Efootball Super League Season 2
--- Supabase PostgreSQL Migration Script with RLS Policies, Realtime & Transactional Score Lock RPC
+-- Migration 001: Complete Supabase Schema, Auth RLS Policies & Team Match Result RPC
+-- Timezone standard: Asia/Dhaka (UTC+6)
 
 -- 1. Extensions
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
@@ -36,20 +37,26 @@ CREATE TABLE IF NOT EXISTS public.matches (
   submission_date date,
   updated_by text,
   updated_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT different_teams CHECK (home_team_id <> away_team_id)
+  CONSTRAINT matches_different_teams CHECK (home_team_id <> away_team_id),
+  CONSTRAINT matches_completed_scores_present CHECK (
+    match_status <> 'Completed' OR (home_score IS NOT NULL AND away_score IS NOT NULL)
+  )
 );
+
+CREATE INDEX IF NOT EXISTS idx_matches_date ON public.matches (match_date);
+CREATE INDEX IF NOT EXISTS idx_matches_status ON public.matches (match_status);
+CREATE INDEX IF NOT EXISTS idx_matches_teams ON public.matches (home_team_id, away_team_id);
 
 CREATE TABLE IF NOT EXISTS public.settings (
   id integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
-  tournament_name text NOT NULL,
-  season_label text NOT NULL,
-  tournament_format text NOT NULL DEFAULT 'DOUBLE_ROUND_ROBIN',
-  champion_mode text NOT NULL DEFAULT 'KNOCKOUT' CHECK (champion_mode IN ('LEAGUE_ONLY', 'KNOCKOUT')),
+  tournament_name text NOT NULL DEFAULT 'Efootball Super League Season 2',
+  season_label text NOT NULL DEFAULT 'Season 2',
+  tournament_format text NOT NULL DEFAULT 'KNOCKOUT' CHECK (tournament_format IN ('LEAGUE_ONLY', 'KNOCKOUT')),
   tournament_status text NOT NULL DEFAULT 'ACTIVE' CHECK (tournament_status IN ('REGISTRATION', 'ACTIVE', 'COMPLETED')),
-  final_match_id text,
+  final_match_id text REFERENCES public.matches(match_id) ON DELETE SET NULL,
   registration_opens_at timestamptz NOT NULL DEFAULT '2026-12-07T07:00:00+06:00',
-  gift_note text NOT NULL,
-  admin_name text NOT NULL,
+  gift_note text NOT NULL DEFAULT 'League Champion receives an exciting championship gift from Tournament Admin Md. Julhash Uddin.',
+  admin_name text NOT NULL DEFAULT 'Md. Julhash Uddin',
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
@@ -59,7 +66,7 @@ CREATE TABLE IF NOT EXISTS public.rules (
   category text NOT NULL DEFAULT 'General',
   title text NOT NULL,
   body text NOT NULL,
-  status text NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'ARCHIVED'))
+  status text NOT NULL DEFAULT 'ENABLED' CHECK (status IN ('ENABLED', 'DISABLED'))
 );
 
 CREATE TABLE IF NOT EXISTS public.hall_of_fame (
@@ -75,25 +82,77 @@ CREATE TABLE IF NOT EXISTS public.hall_of_fame (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
--- Admin role helper table
-CREATE TABLE IF NOT EXISTS public.admin_users (
+CREATE TABLE IF NOT EXISTS public.user_profiles (
   user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  role text NOT NULL CHECK (role IN ('ADMIN', 'TEAM')),
+  team_id text REFERENCES public.teams(team_id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE OR REPLACE FUNCTION public.is_tournament_admin()
+CREATE INDEX IF NOT EXISTS idx_user_profiles_team ON public.user_profiles (team_id);
+
+-- 3. SECURITY DEFINER Role & Ownership Helpers
+CREATE OR REPLACE FUNCTION public.is_admin()
 RETURNS boolean
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
+SET search_path = public
 AS $$
   SELECT EXISTS (
-    SELECT 1 FROM public.admin_users WHERE user_id = auth.uid()
+    SELECT 1
+    FROM public.user_profiles
+    WHERE user_id = auth.uid()
+      AND role = 'ADMIN'
   );
 $$;
 
--- 3. Atomic Score Submission RPC (Locks match once completed)
-CREATE OR REPLACE FUNCTION public.submit_match_score(
+CREATE OR REPLACE FUNCTION public.my_team_id()
+RETURNS text
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT up.team_id
+  FROM public.user_profiles up
+  WHERE up.user_id = auth.uid()
+  LIMIT 1;
+$$;
+
+REVOKE ALL ON FUNCTION public.is_admin() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.is_admin() TO anon, authenticated;
+
+REVOKE ALL ON FUNCTION public.my_team_id() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.my_team_id() TO anon, authenticated;
+
+-- 4. Guard immutable team ownership columns for non-admin updates
+CREATE OR REPLACE FUNCTION public.protect_team_admin_fields()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT public.is_admin() THEN
+    IF NEW.team_id IS DISTINCT FROM OLD.team_id
+       OR NEW.owner_user_id IS DISTINCT FROM OLD.owner_user_id
+       OR NEW.status IS DISTINCT FROM OLD.status THEN
+      RAISE EXCEPTION 'Only admins can change team_id, owner_user_id, or status.';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_protect_team_admin_fields ON public.teams;
+CREATE TRIGGER trg_protect_team_admin_fields
+  BEFORE UPDATE ON public.teams
+  FOR EACH ROW
+  EXECUTE FUNCTION public.protect_team_admin_fields();
+
+-- 5. Supabase Auth RPC: Team Match Result Submission (Lock-after-submit + Asia/Dhaka gate)
+CREATE OR REPLACE FUNCTION public.submit_team_match_result(
   p_match_id text,
   p_home_score integer,
   p_away_score integer
@@ -101,39 +160,67 @@ CREATE OR REPLACE FUNCTION public.submit_match_score(
 RETURNS public.matches
 LANGUAGE plpgsql
 SECURITY DEFINER
+SET search_path = public
 AS $$
 DECLARE
-  v_match public.matches;
+  v_uid uuid := auth.uid();
   v_is_admin boolean;
-  v_is_participant boolean;
+  v_my_team text;
+  v_match public.matches;
   v_dhaka_today date := (now() AT TIME ZONE 'Asia/Dhaka')::date;
+  v_owns_home boolean := false;
+  v_owns_away boolean := false;
 BEGIN
-  IF p_home_score < 0 OR p_home_score > 99 OR p_away_score < 0 OR p_away_score > 99 THEN
-    RAISE EXCEPTION 'Scores must be between 0 and 99';
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Authentication required to submit match results.';
   END IF;
 
-  SELECT * INTO v_match FROM public.matches WHERE match_id = p_match_id FOR UPDATE;
+  IF p_home_score IS NULL OR p_away_score IS NULL
+     OR p_home_score < 0 OR p_home_score > 99
+     OR p_away_score < 0 OR p_away_score > 99 THEN
+    RAISE EXCEPTION 'Scores must be whole numbers between 0 and 99.';
+  END IF;
+
+  SELECT * INTO v_match
+  FROM public.matches
+  WHERE match_id = p_match_id
+  FOR UPDATE;
+
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'Match not found';
+    RAISE EXCEPTION 'Match % not found.', p_match_id;
   END IF;
 
-  v_is_admin := public.is_tournament_admin();
-  SELECT EXISTS (
-    SELECT 1 FROM public.teams t
-    WHERE t.team_id IN (v_match.home_team_id, v_match.away_team_id)
-      AND t.owner_user_id = auth.uid()
-  ) INTO v_is_participant;
-
-  IF NOT v_is_admin AND NOT v_is_participant THEN
-    RAISE EXCEPTION 'Not authorized to submit score for this match';
-  END IF;
+  v_is_admin := public.is_admin();
+  v_my_team := public.my_team_id();
 
   IF NOT v_is_admin THEN
-    IF v_match.is_locked OR v_match.match_status = 'Completed' THEN
-      RAISE EXCEPTION 'Match score is permanently locked. Contact an admin for overrides.';
+    SELECT EXISTS (
+      SELECT 1 FROM public.teams
+      WHERE team_id = v_match.home_team_id
+        AND (owner_user_id = v_uid OR team_id = v_my_team)
+    ) INTO v_owns_home;
+
+    SELECT EXISTS (
+      SELECT 1 FROM public.teams
+      WHERE team_id = v_match.away_team_id
+        AND (owner_user_id = v_uid OR team_id = v_my_team)
+    ) INTO v_owns_away;
+
+    IF NOT v_owns_home AND NOT v_owns_away THEN
+      RAISE EXCEPTION 'Only participating team managers can submit a result for this match.';
     END IF;
-    IF v_match.match_status <> 'Live' THEN
-      RAISE EXCEPTION 'Only Live matches accept player score submissions.';
+
+    IF v_match.match_status = 'Completed' OR v_match.is_locked OR v_match.submitted_by IS NOT NULL THEN
+      RAISE EXCEPTION 'Match result is already locked. Contact a Tournament Admin for overrides.';
+    END IF;
+
+    -- Validate Asia/Dhaka match-day availability
+    IF v_match.match_date > v_dhaka_today THEN
+      RAISE EXCEPTION 'This match is not yet available for submission (scheduled for % Asia/Dhaka).', v_match.match_date;
+    END IF;
+
+    IF v_match.match_status NOT IN ('Live', 'Upcoming') THEN
+      RAISE EXCEPTION 'Match is not open for score submission.';
     END IF;
   END IF;
 
@@ -142,9 +229,9 @@ BEGIN
       away_score = p_away_score,
       match_status = 'Completed',
       is_locked = true,
-      submitted_by = COALESCE(v_match.submitted_by, auth.uid()::text),
+      submitted_by = COALESCE(v_match.submitted_by, v_uid::text),
       submission_date = COALESCE(v_match.submission_date, v_dhaka_today),
-      updated_by = auth.uid()::text,
+      updated_by = v_uid::text,
       updated_at = now()
   WHERE match_id = p_match_id
   RETURNING * INTO v_match;
@@ -153,38 +240,94 @@ BEGIN
 END;
 $$;
 
--- 4. Enable Row Level Security
+REVOKE ALL ON FUNCTION public.submit_team_match_result(text, integer, integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.submit_team_match_result(text, integer, integer) TO authenticated;
+
+-- 6. Enable Row-Level Security (RLS) on all tables
 ALTER TABLE public.teams ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.matches ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rules ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.hall_of_fame ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.admin_users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.user_profiles ENABLE ROW LEVEL SECURITY;
 
--- Public read access for tournament catalog
-CREATE POLICY "teams_read_all" ON public.teams FOR SELECT USING (true);
-CREATE POLICY "matches_read_all" ON public.matches FOR SELECT USING (true);
-CREATE POLICY "settings_read_all" ON public.settings FOR SELECT USING (true);
-CREATE POLICY "rules_read_all" ON public.rules FOR SELECT USING (true);
-CREATE POLICY "hof_read_all" ON public.hall_of_fame FOR SELECT USING (true);
+-- 7. Drop existing policies cleanly so script is re-runnable
+DROP POLICY IF EXISTS "teams_read_all" ON public.teams;
+DROP POLICY IF EXISTS "matches_read_all" ON public.matches;
+DROP POLICY IF EXISTS "settings_read_all" ON public.settings;
+DROP POLICY IF EXISTS "rules_read_all" ON public.rules;
+DROP POLICY IF EXISTS "hof_read_all" ON public.hall_of_fame;
+DROP POLICY IF EXISTS "user_profiles_read_self_or_admin" ON public.user_profiles;
 
--- Admin write policies
-CREATE POLICY "teams_admin_write" ON public.teams FOR ALL USING (public.is_tournament_admin()) WITH CHECK (public.is_tournament_admin());
-CREATE POLICY "matches_admin_write" ON public.matches FOR ALL USING (public.is_tournament_admin()) WITH CHECK (public.is_tournament_admin());
-CREATE POLICY "settings_admin_write" ON public.settings FOR ALL USING (public.is_tournament_admin()) WITH CHECK (public.is_tournament_admin());
-CREATE POLICY "rules_admin_write" ON public.rules FOR ALL USING (public.is_tournament_admin()) WITH CHECK (public.is_tournament_admin());
-CREATE POLICY "hof_admin_write" ON public.hall_of_fame FOR ALL USING (public.is_tournament_admin()) WITH CHECK (public.is_tournament_admin());
+DROP POLICY IF EXISTS "teams_admin_all" ON public.teams;
+DROP POLICY IF EXISTS "teams_admin_write" ON public.teams;
+DROP POLICY IF EXISTS "matches_admin_all" ON public.matches;
+DROP POLICY IF EXISTS "matches_admin_write" ON public.matches;
+DROP POLICY IF EXISTS "settings_admin_all" ON public.settings;
+DROP POLICY IF EXISTS "settings_admin_write" ON public.settings;
+DROP POLICY IF EXISTS "rules_admin_all" ON public.rules;
+DROP POLICY IF EXISTS "rules_admin_write" ON public.rules;
+DROP POLICY IF EXISTS "hof_admin_all" ON public.hall_of_fame;
+DROP POLICY IF EXISTS "hof_admin_write" ON public.hall_of_fame;
+DROP POLICY IF EXISTS "user_profiles_admin_all" ON public.user_profiles;
+DROP POLICY IF EXISTS "teams_owner_update" ON public.teams;
 
--- Player self-service team update (non-admin can only edit own club photo/user ID)
+-- Public read access for tournament catalog tables
+CREATE POLICY "teams_read_all" ON public.teams
+  FOR SELECT USING (true);
+CREATE POLICY "matches_read_all" ON public.matches
+  FOR SELECT USING (true);
+CREATE POLICY "settings_read_all" ON public.settings
+  FOR SELECT USING (true);
+CREATE POLICY "rules_read_all" ON public.rules
+  FOR SELECT USING (true);
+CREATE POLICY "hof_read_all" ON public.hall_of_fame
+  FOR SELECT USING (true);
+
+-- user_profiles: read restricted to self or admin
+CREATE POLICY "user_profiles_read_self_or_admin" ON public.user_profiles
+  FOR SELECT USING (user_id = auth.uid() OR public.is_admin());
+
+-- Full ALL write access strictly for admins
+CREATE POLICY "teams_admin_all" ON public.teams
+  FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY "matches_admin_all" ON public.matches
+  FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY "settings_admin_all" ON public.settings
+  FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY "rules_admin_all" ON public.rules
+  FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY "hof_admin_all" ON public.hall_of_fame
+  FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY "user_profiles_admin_all" ON public.user_profiles
+  FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+-- Team-owner self-service UPDATE on their own teams row (trigger guards admin-only columns)
 CREATE POLICY "teams_owner_update" ON public.teams
-  FOR UPDATE USING (owner_user_id = auth.uid())
-  WITH CHECK (owner_user_id = auth.uid());
+  FOR UPDATE
+  USING (owner_user_id = auth.uid() OR team_id = public.my_team_id())
+  WITH CHECK (owner_user_id = auth.uid() OR team_id = public.my_team_id());
 
--- Storage bucket for Hall of Fame & Club Photos
+-- 8. Storage bucket for Hall of Fame & Club Photos
 INSERT INTO storage.buckets (id, name, public)
 VALUES ('pitchpulse-media', 'pitchpulse-media', true)
 ON CONFLICT (id) DO NOTHING;
 
--- Realtime publications
-ALTER PUBLICATION supabase_realtime ADD TABLE public.matches;
-ALTER PUBLICATION supabase_realtime ADD TABLE public.teams;
+-- 9. Realtime publications (idempotent check)
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'matches'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.matches;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'teams'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.teams;
+  END IF;
+END;
+$$;
