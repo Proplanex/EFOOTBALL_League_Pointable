@@ -150,17 +150,28 @@ async function parseError(res: Response, fallback: string): Promise<string> {
   }
 }
 
+async function readJsonResponse<T>(res: Response, fallback: string): Promise<T> {
+  const contentType = res.headers.get('content-type') ?? '';
+  if (!contentType.includes('application/json')) {
+    throw new Error(
+      'Supabase is not configured for this deployment. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in Vercel Project Settings → Environment Variables, then redeploy.',
+    );
+  }
+  if (!res.ok) {
+    throw new Error(await parseError(res, fallback));
+  }
+  return (await res.json()) as T;
+}
+
 const expressCloudSqlRepository: TournamentRepository = {
   async getSnapshot(): Promise<TournamentSnapshot> {
     const res = await fetch('/api/tournament', { cache: 'no-store' });
-    if (!res.ok) throw new Error(await parseError(res, 'Failed to load tournament data.'));
-    return (await res.json()) as TournamentSnapshot;
+    return readJsonResponse<TournamentSnapshot>(res, 'Failed to load tournament data.');
   },
 
   async getProfile(): Promise<UserProfile> {
     const res = await authFetch('/api/me');
-    if (!res.ok) throw new Error(await parseError(res, 'Failed to load user profile.'));
-    return (await res.json()) as UserProfile;
+    return readJsonResponse<UserProfile>(res, 'Failed to load user profile.');
   },
 
   async linkTeam(payload: LinkTeamPayload): Promise<void> {
