@@ -117,6 +117,21 @@ export interface HallOfFamePayload {
   notes?: string;
 }
 
+export interface ResetSeasonPayload {
+  clearMatches: boolean;
+  clearTeams: boolean;
+  clearTeamUsers: boolean;
+  archiveCurrentChampion: boolean;
+  nextSeasonLabel?: string;
+}
+
+export interface ResetSeasonResult {
+  archived: boolean;
+  deletedMatches: number;
+  deletedTeamUsers: number;
+  deletedTeams: number;
+}
+
 export interface TournamentRepository {
   getSnapshot(): Promise<TournamentSnapshot>;
   getProfile(): Promise<UserProfile>;
@@ -138,6 +153,7 @@ export interface TournamentRepository {
   addHallOfFame(payload: HallOfFamePayload): Promise<void>;
   updateHallOfFame(id: number, payload: Partial<HallOfFamePayload>): Promise<void>;
   deleteHallOfFame(id: number): Promise<void>;
+  resetSeason(payload: ResetSeasonPayload): Promise<ResetSeasonResult>;
   subscribe(onUpdate: () => void): () => void;
 }
 
@@ -280,6 +296,10 @@ const expressCloudSqlRepository: TournamentRepository = {
 
   async deleteHallOfFame(): Promise<void> {
     throw new Error('Deleting Hall of Fame entries requires Supabase backend (migration 006).');
+  },
+
+  async resetSeason(): Promise<ResetSeasonResult> {
+    throw new Error('Season reset requires Supabase backend (migration 007).');
   },
 
   subscribe(onUpdate: () => void): () => void {

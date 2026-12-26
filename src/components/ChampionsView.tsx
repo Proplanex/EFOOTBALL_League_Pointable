@@ -139,27 +139,34 @@ export function ChampionsView({ snapshot, teamsById }: ChampionsViewProps) {
       {showHeroBanner && (
         <section className="relative overflow-hidden rounded-2xl border border-[#F5B700]/45 bg-gradient-to-br from-[#1C1402] via-[#0B1120] to-[#081224] grid grid-cols-1 lg:grid-cols-12 items-stretch shadow-[0_0_40px_-16px_rgba(245,183,0,0.4)]">
           {/* Left Hero Portrait */}
-          <div className="lg:col-span-5 relative min-h-[300px] sm:min-h-[360px] lg:min-h-[380px] bg-[#050811]">
-            <img
-              src={champPlayerPhoto || HOF_IMAGE}
-              alt={`${champClub} champion`}
-              referrerPolicy="no-referrer"
-              onClick={() =>
-                champPlayerPhoto && openZoom(champPlayerPhoto, `Champion · ${champPlayer} (${champClub})`)
-              }
-              className={`absolute inset-0 h-full w-full object-cover object-top ${
-                champPlayerPhoto ? 'opacity-95 cursor-pointer' : 'opacity-80'
-              }`}
-            />
+          <div className="lg:col-span-5 relative h-[340px] sm:h-[380px] lg:h-auto lg:min-h-[420px] bg-[#050811] overflow-hidden">
+            {champPlayerPhoto ? (
+              <img
+                src={champPlayerPhoto}
+                alt={`${champClub} champion`}
+                referrerPolicy="no-referrer"
+                onClick={() =>
+                  openZoom(champPlayerPhoto, `Champion · ${champPlayer} (${champClub})`)
+                }
+                className="absolute inset-0 h-full w-full object-cover object-[50%_25%] cursor-pointer hover:scale-[1.02] transition-transform duration-300"
+              />
+            ) : (
+              <img
+                src={HOF_IMAGE}
+                alt={`${champClub} champion`}
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 h-full w-full object-cover opacity-80"
+              />
+            )}
             <div
-              className="absolute inset-0 bg-gradient-to-t lg:bg-gradient-to-r from-[#0B1120] via-transparent to-transparent pointer-events-none"
+              className="absolute inset-0 bg-gradient-to-t lg:bg-gradient-to-r from-[#0B1120]/70 via-transparent to-transparent pointer-events-none"
               aria-hidden="true"
             />
             {champClubPhoto && (
               <button
                 type="button"
                 onClick={() => openZoom(champClubPhoto, `${champClub} Crest`)}
-                className="absolute bottom-4 left-4 h-16 w-16 rounded-xl overflow-hidden border-2 border-[#F5B700]/80 bg-[#050811]/90 shadow-lg cursor-pointer"
+                className="absolute bottom-4 left-4 z-10 h-16 w-16 rounded-xl overflow-hidden border-2 border-[#F5B700]/80 bg-[#050811]/90 shadow-lg cursor-pointer"
                 title={`${champClub} logo`}
               >
                 <img

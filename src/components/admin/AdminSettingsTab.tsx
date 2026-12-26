@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Settings2, UserPlus } from 'lucide-react';
+import { AlertTriangle, Settings2, Trash2, UserPlus } from 'lucide-react';
 import { apiTournamentRepository } from '../../services/repository';
 import { HallOfFameManager } from './HallOfFameManager';
 import {
@@ -34,6 +34,14 @@ export function AdminSettingsTab({ snapshot, busy, runAction }: AdminSettingsTab
   const [regSeasonTitle, setRegSeasonTitle] = useState(s.regSeasonTitle ?? s.seasonLabel);
   const [regStartLocal, setRegStartLocal] = useState(() => toDatetimeLocalValue(s.regStart));
   const [regEndLocal, setRegEndLocal] = useState(() => toDatetimeLocalValue(s.regEnd));
+
+  // New Season Reset Control
+  const [archiveBeforeReset, setArchiveBeforeReset] = useState(true);
+  const [clearMatches, setClearMatches] = useState(true);
+  const [clearTeamUsers, setClearTeamUsers] = useState(true);
+  const [clearTeams, setClearTeams] = useState(true);
+  const [nextSeasonLabel, setNextSeasonLabel] = useState('');
+  const [resetConfirmText, setResetConfirmText] = useState('');
 
   return (
     <div className="space-y-6">
@@ -219,6 +227,130 @@ export function AdminSettingsTab({ snapshot, busy, runAction }: AdminSettingsTab
 
       {/* Hall of Fame Photo & Archive Manager */}
       <HallOfFameManager snapshot={snapshot} busy={busy} runAction={runAction} />
+
+      {/* Danger Zone: Archive & Reset Season Data */}
+      <section className="glass-panel rounded-2xl border border-rose-500/35 bg-rose-950/10 p-6 space-y-4">
+        <div className="space-y-1">
+          <h2 className="font-display text-xl font-bold text-rose-300 flex items-center gap-2">
+            <AlertTriangle className="h-5 w-5 text-rose-400" aria-hidden="true" />
+            Finish Tournament &amp; Reset Season Data
+          </h2>
+          <p className="text-xs text-slate-300 leading-relaxed max-w-2xl">
+            Clears finished tournament data from Supabase and the website so you can start a fresh
+            season cleanly. Your <strong className="text-white">Admin UID &amp; PIN</strong>,{' '}
+            <strong className="text-white">Rules</strong>, and{' '}
+            <strong className="text-white">Hall of Fame archive</strong> are always kept safe.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <label className="flex items-start gap-2.5 rounded-lg bg-[#050811]/80 border border-white/10 p-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={archiveBeforeReset}
+              onChange={(e) => setArchiveBeforeReset(e.target.checked)}
+              className="accent-[#F5B700] h-4 w-4 mt-0.5"
+            />
+            <span>
+              <strong className="block text-white">Auto-save current Champion first</strong>
+              <span className="text-slate-400">
+                Archives winner, runner-up, and all 4 photos into Hall of Fame before clearing.
+              </span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2.5 rounded-lg bg-[#050811]/80 border border-white/10 p-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={clearMatches}
+              onChange={(e) => setClearMatches(e.target.checked)}
+              className="accent-rose-500 h-4 w-4 mt-0.5"
+            />
+            <span>
+              <strong className="block text-white">Clear all match history</strong>
+              <span className="text-slate-400">
+                Deletes all league &amp; knockout matches ({snapshot.matches.length} records).
+              </span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2.5 rounded-lg bg-[#050811]/80 border border-white/10 p-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={clearTeamUsers}
+              onChange={(e) => setClearTeamUsers(e.target.checked)}
+              className="accent-rose-500 h-4 w-4 mt-0.5"
+            />
+            <span>
+              <strong className="block text-white">Clear player / team logins</strong>
+              <span className="text-slate-400">
+                Deletes all TEAM accounts &amp; sessions (keeps Admin accounts intact).
+              </span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2.5 rounded-lg bg-[#050811]/80 border border-white/10 p-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={clearTeams}
+              onChange={(e) => setClearTeams(e.target.checked)}
+              className="accent-rose-500 h-4 w-4 mt-0.5"
+            />
+            <span>
+              <strong className="block text-white">Clear registered clubs</strong>
+              <span className="text-slate-400">
+                Removes all clubs ({snapshot.teams.length} teams). Also clears matches if checked.
+              </span>
+            </span>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs pt-1">
+          <label className="space-y-1">
+            <span className="text-slate-300">Next Season Label (optional)</span>
+            <input
+              value={nextSeasonLabel}
+              onChange={(e) => setNextSeasonLabel(e.target.value)}
+              placeholder="e.g. Season 3"
+              className="w-full rounded-lg bg-[#050811] border border-white/15 px-3 py-2 text-sm text-white"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="text-rose-200">
+              Type <strong className="font-mono-tabular">RESET</strong> to confirm
+            </span>
+            <input
+              value={resetConfirmText}
+              onChange={(e) => setResetConfirmText(e.target.value)}
+              placeholder="RESET"
+              className="w-full rounded-lg bg-[#050811] border border-rose-500/40 px-3 py-2 text-sm text-white font-mono-tabular focus:outline-none focus:border-rose-400"
+            />
+          </label>
+        </div>
+
+        <button
+          disabled={
+            busy ||
+            resetConfirmText.trim().toUpperCase() !== 'RESET' ||
+            (!clearMatches && !clearTeamUsers && !clearTeams)
+          }
+          onClick={() =>
+            void runAction(async () => {
+              const res = await apiTournamentRepository.resetSeason({
+                archiveCurrentChampion: archiveBeforeReset,
+                clearMatches,
+                clearTeamUsers,
+                clearTeams,
+                nextSeasonLabel: nextSeasonLabel.trim() || undefined,
+              });
+              setResetConfirmText('');
+              setNextSeasonLabel('');
+              return `Season reset complete. Matches cleared: ${res.deletedMatches}, Team logins cleared: ${res.deletedTeamUsers}, Clubs cleared: ${res.deletedTeams}${res.archived ? ' · Champion archived to Hall of Fame.' : '.'}`;
+            })
+          }
+          className="inline-flex items-center gap-2 rounded-lg bg-rose-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-rose-500 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+        >
+          <Trash2 className="h-4 w-4" aria-hidden="true" />
+          Reset Season Data
+        </button>
+      </section>
     </div>
   );
 }

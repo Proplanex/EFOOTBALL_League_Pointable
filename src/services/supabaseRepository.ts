@@ -109,9 +109,11 @@ function formatRpcError(err: { message?: string; code?: string }, fnName: string
   const msg = err.message ?? 'Database request failed.';
   if (err.code === 'PGRST202' || msg.includes(fnName)) {
     const migration =
-      fnName.includes('hall_of_fame') || fnName === 'rpc_admin_archive_champion'
-        ? '006_hall_of_fame_photos.sql'
-        : '005_full_admin_and_registration_rpcs.sql';
+      fnName === 'rpc_admin_reset_season'
+        ? '007_season_reset_rpc.sql'
+        : fnName.includes('hall_of_fame') || fnName === 'rpc_admin_archive_champion'
+          ? '006_hall_of_fame_photos.sql'
+          : '005_full_admin_and_registration_rpcs.sql';
     return new Error(
       `This feature requires running supabase/migrations/${migration} in your Supabase SQL Editor first.`,
     );
@@ -895,6 +897,27 @@ export const supabaseTournamentRepository: TournamentRepository = {
       p_id: id,
     });
     if (error) throw formatRpcError(error, 'rpc_admin_delete_hall_of_fame');
+  },
+
+  async resetSeason(payload) {
+    const client = requireClient();
+    const token = requireAdminToken();
+    const { data, error } = await client.rpc('rpc_admin_reset_season', {
+      p_token: token,
+      p_clear_matches: payload.clearMatches,
+      p_clear_teams: payload.clearTeams,
+      p_clear_team_users: payload.clearTeamUsers,
+      p_archive_current_champion: payload.archiveCurrentChampion,
+      p_next_season_label: payload.nextSeasonLabel?.trim() || null,
+    });
+    if (error) throw formatRpcError(error, 'rpc_admin_reset_season');
+    const row = (data ?? {}) as Record<string, unknown>;
+    return {
+      archived: Boolean(row.archived),
+      deletedMatches: Number(row.deleted_matches ?? 0),
+      deletedTeamUsers: Number(row.deleted_team_users ?? 0),
+      deletedTeams: Number(row.deleted_teams ?? 0),
+    };
   },
 
   subscribe(onUpdate: () => void): () => void {

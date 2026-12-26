@@ -61,12 +61,11 @@ function findMatchingTeam(teams: Team[], clubName: string, playerName: string): 
   );
 }
 
-const SLIDE_LABELS = [
+const BASE_SLIDE_LABELS = [
   'Announcement',
   'Season History',
   'League Leader',
   'Top Scorer Team',
-  'Previous Champion',
 ] as const;
 
 export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshowProps) {
@@ -121,18 +120,115 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
       .slice(0, 3);
   }, [snapshot.matches]);
 
+  // Slide 5 Champion logic:
+  // 1) If current tournament has a crowned Champion (completed non-tied Final, or completed LEAGUE_ONLY with matches) -> show Current Champion.
+  // 2) Otherwise (not announced yet, or after clearing/resetting before a new tournament starts) -> show Previous Tournament Champion from Hall of Fame.
+  const finalMatch = !isLeagueOnly
+    ? snapshot.matches.find(
+        (m) => m.stage === 'FINAL' || m.matchId === snapshot.settings.finalMatchId,
+      )
+    : undefined;
+  const isCurrentFinalDone = Boolean(
+    finalMatch &&
+      finalMatch.matchStatus === 'Completed' &&
+      finalMatch.homeScore !== null &&
+      finalMatch.awayScore !== null &&
+      finalMatch.homeScore !== finalMatch.awayScore,
+  );
+  const isCurrentLeagueDone = Boolean(
+    isLeagueOnly &&
+      snapshot.settings.tournamentStatus === 'COMPLETED' &&
+      hasPlayedAny &&
+      leader,
+  );
   const prevChampion = snapshot.hallOfFame[0] ?? null;
-  const prevChampTeam = prevChampion
-    ? findMatchingTeam(snapshot.teams, prevChampion.clubName, prevChampion.playerName)
-    : undefined;
-  const prevRunnerTeam = prevChampion
-    ? findMatchingTeam(snapshot.teams, prevChampion.runnerUpClub, prevChampion.runnerUpPlayer)
-    : undefined;
 
-  const champPlayerPhoto = prevChampion?.photoUrl || prevChampTeam?.playerPhotoUrl || '';
-  const champClubPhoto = prevChampion?.clubPhotoUrl || prevChampTeam?.clubPhotoUrl || '';
-  const runnerPlayerPhoto = prevChampion?.runnerUpPhotoUrl || prevRunnerTeam?.playerPhotoUrl || '';
-  const runnerClubPhoto = prevChampion?.runnerUpClubPhotoUrl || prevRunnerTeam?.clubPhotoUrl || '';
+  let champSlide: {
+    isCurrent: boolean;
+    badge: string;
+    seasonLabel: string;
+    clubName: string;
+    playerName: string;
+    scoreline: string;
+    notes: string;
+    runnerUpClub: string;
+    runnerUpPlayer: string;
+    champPlayerPhoto: string;
+    champClubPhoto: string;
+    runnerPlayerPhoto: string;
+    runnerClubPhoto: string;
+  } | null = null;
+
+  if (isCurrentFinalDone && finalMatch) {
+    const homeWon = (finalMatch.homeScore ?? 0) > (finalMatch.awayScore ?? 0);
+    const champTeam = teamsById.get(homeWon ? finalMatch.homeTeamId : finalMatch.awayTeamId);
+    const runnerTeam = teamsById.get(homeWon ? finalMatch.awayTeamId : finalMatch.homeTeamId);
+    const cClub = champTeam?.clubName ?? 'Champion';
+    const rClub = runnerTeam?.clubName ?? '';
+    champSlide = {
+      isCurrent: true,
+      badge: 'Current Tournament Champion',
+      seasonLabel: snapshot.settings.seasonLabel,
+      clubName: cClub,
+      playerName: champTeam?.playerName ?? '',
+      scoreline: `${cClub} ${homeWon ? finalMatch.homeScore : finalMatch.awayScore} – ${homeWon ? finalMatch.awayScore : finalMatch.homeScore} ${rClub}`,
+      notes: snapshot.settings.giftNote,
+      runnerUpClub: rClub,
+      runnerUpPlayer: runnerTeam?.playerName ?? '',
+      champPlayerPhoto: champTeam?.playerPhotoUrl ?? '',
+      champClubPhoto: champTeam?.clubPhotoUrl ?? '',
+      runnerPlayerPhoto: runnerTeam?.playerPhotoUrl ?? '',
+      runnerClubPhoto: runnerTeam?.clubPhotoUrl ?? '',
+    };
+  } else if (isCurrentLeagueDone && leader) {
+    const s2 = snapshot.standings[1] ?? null;
+    champSlide = {
+      isCurrent: true,
+      badge: 'Current League Champion',
+      seasonLabel: snapshot.settings.seasonLabel,
+      clubName: leader.team.clubName,
+      playerName: leader.team.playerName,
+      scoreline: `${leader.pts} PTS · GD ${leader.gd >= 0 ? '+' : ''}${leader.gd}`,
+      notes: snapshot.settings.giftNote,
+      runnerUpClub: s2?.team.clubName ?? '',
+      runnerUpPlayer: s2?.team.playerName ?? '',
+      champPlayerPhoto: leader.team.playerPhotoUrl,
+      champClubPhoto: leader.team.clubPhotoUrl,
+      runnerPlayerPhoto: s2?.team.playerPhotoUrl ?? '',
+      runnerClubPhoto: s2?.team.clubPhotoUrl ?? '',
+    };
+  } else if (prevChampion) {
+    const prevChampTeam = findMatchingTeam(
+      snapshot.teams,
+      prevChampion.clubName,
+      prevChampion.playerName,
+    );
+    const prevRunnerTeam = findMatchingTeam(
+      snapshot.teams,
+      prevChampion.runnerUpClub,
+      prevChampion.runnerUpPlayer,
+    );
+    champSlide = {
+      isCurrent: false,
+      badge: 'Previous Tournament Champion',
+      seasonLabel: prevChampion.seasonLabel,
+      clubName: prevChampion.clubName,
+      playerName: prevChampion.playerName,
+      scoreline: prevChampion.scoreline || 'Official Champion',
+      notes: prevChampion.notes,
+      runnerUpClub: prevChampion.runnerUpClub,
+      runnerUpPlayer: prevChampion.runnerUpPlayer,
+      champPlayerPhoto: prevChampion.photoUrl || prevChampTeam?.playerPhotoUrl || '',
+      champClubPhoto: prevChampion.clubPhotoUrl || prevChampTeam?.clubPhotoUrl || '',
+      runnerPlayerPhoto: prevChampion.runnerUpPhotoUrl || prevRunnerTeam?.playerPhotoUrl || '',
+      runnerClubPhoto: prevChampion.runnerUpClubPhotoUrl || prevRunnerTeam?.clubPhotoUrl || '',
+    };
+  }
+
+  const slideLabels = [
+    ...BASE_SLIDE_LABELS,
+    champSlide?.isCurrent ? 'Current Champion' : 'Previous Champion',
+  ];
 
   const pctComplete =
     progress.total > 0 ? Math.round((progress.completed / progress.total) * 100) : 0;
@@ -163,8 +259,58 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
         aria-hidden="true"
       />
 
+      {/* Slide 5 Full-Bleed Right-Side Champion Portrait (Desktop) */}
+      {activeIndex === 4 && champSlide?.champPlayerPhoto && (
+        <div
+          key="slide-4-backdrop-photo"
+          className="ef-slide-in-ltr hidden lg:block absolute top-0 right-0 bottom-0 w-[44%] z-[5] overflow-hidden"
+        >
+          <img
+            src={champSlide.champPlayerPhoto}
+            alt={`${champSlide.playerName} (${champSlide.clubName}) champion`}
+            referrerPolicy="no-referrer"
+            onClick={() =>
+              openZoom(
+                champSlide.champPlayerPhoto,
+                `Champion · ${champSlide.playerName} (${champSlide.clubName})`,
+              )
+            }
+            className="h-full w-full object-cover object-[50%_25%] cursor-pointer hover:scale-[1.03] transition-transform duration-300"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-r from-[#050811] via-[#050811]/25 to-transparent pointer-events-none"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-t from-[#050811]/75 via-transparent to-transparent pointer-events-none"
+          />
+          {champSlide.champClubPhoto && (
+            <button
+              type="button"
+              onClick={() =>
+                openZoom(champSlide.champClubPhoto, `${champSlide.clubName} Crest`)
+              }
+              className="absolute bottom-16 right-6 z-10 h-14 w-14 rounded-xl overflow-hidden border-2 border-[#F5B700] bg-[#050811]/90 shadow-xl cursor-pointer"
+              title={`${champSlide.clubName} logo`}
+            >
+              <img
+                src={champSlide.champClubPhoto}
+                alt={`${champSlide.clubName} logo`}
+                referrerPolicy="no-referrer"
+                className="h-full w-full object-cover"
+              />
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Main Slide Viewport */}
-      <div className="relative z-10 min-h-[360px] sm:min-h-[390px] p-6 sm:p-10 lg:p-12 pb-16 sm:pb-16 flex flex-col justify-center">
+      <div
+        className={`relative z-10 min-h-[360px] sm:min-h-[390px] p-6 sm:p-10 lg:p-12 pb-16 sm:pb-16 flex flex-col justify-center ${
+          activeIndex === 4 && champSlide?.champPlayerPhoto ? 'lg:pointer-events-none' : ''
+        }`}
+      >
         {/* Slide 0: New Tournament Announcement */}
         {activeIndex === 0 && (
           <div
@@ -666,44 +812,44 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
           </div>
         )}
 
-        {/* Slide 4: Previous Tournament Champion Details */}
+        {/* Slide 4: Current Champion (when crowned) or Previous Tournament Champion */}
         {activeIndex === 4 && (
           <div key="slide-4" className="ef-slide-in-ltr grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-            {prevChampion ? (
+            {champSlide ? (
               <>
-                <div className="lg:col-span-7 space-y-4">
+                <div className="lg:col-span-7 space-y-4 pointer-events-auto">
                   <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#F5B700]">
                     <Crown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>Previous Tournament Champion</span>
+                    <span>{champSlide.badge}</span>
                     <span aria-hidden="true" className="text-slate-500">·</span>
-                    <span className="text-slate-300">{prevChampion.seasonLabel}</span>
+                    <span className="text-slate-300">{champSlide.seasonLabel}</span>
                   </div>
 
                   <div>
                     <h2 className="font-display font-bold text-4xl sm:text-5xl text-white leading-tight">
-                      {prevChampion.clubName}
+                      {champSlide.clubName}
                     </h2>
                     <p className="text-base text-slate-300 mt-1">
                       Manager:{' '}
-                      <span className="text-white font-medium">{prevChampion.playerName}</span>
+                      <span className="text-white font-medium">{champSlide.playerName}</span>
                     </p>
                   </div>
 
                   <p className="font-mono-tabular text-base sm:text-lg font-bold text-[#00F0FF]">
-                    {prevChampion.scoreline || 'Official Champion'}
+                    {champSlide.scoreline}
                   </p>
 
-                  {prevChampion.runnerUpClub && (
+                  {champSlide.runnerUpClub && (
                     <p className="text-sm text-slate-300">
                       Runner-Up:{' '}
-                      <span className="text-white font-semibold">{prevChampion.runnerUpClub}</span>
-                      {prevChampion.runnerUpPlayer ? ` (${prevChampion.runnerUpPlayer})` : ''}
+                      <span className="text-white font-semibold">{champSlide.runnerUpClub}</span>
+                      {champSlide.runnerUpPlayer ? ` (${champSlide.runnerUpPlayer})` : ''}
                     </p>
                   )}
 
-                  {prevChampion.notes && (
+                  {champSlide.notes && (
                     <p className="text-xs sm:text-sm text-slate-400 max-w-xl leading-relaxed">
-                      {prevChampion.notes}
+                      {champSlide.notes}
                     </p>
                   )}
 
@@ -716,99 +862,74 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
                   </button>
                 </div>
 
-                <div className="lg:col-span-5 flex flex-wrap items-center gap-5 lg:justify-end">
-                  {/* Champion Portrait + Crest */}
-                  <div className="relative text-center">
-                    {champPlayerPhoto ? (
-                      <button
-                        type="button"
+                {/* Mobile Champion Portrait (Desktop uses full-bleed right panel) */}
+                <div className="lg:col-span-5 lg:hidden">
+                  <div className="relative h-64 sm:h-72 w-full rounded-2xl overflow-hidden border-2 border-[#F5B700]/75 bg-[#050811]">
+                    {champSlide.champPlayerPhoto ? (
+                      <img
+                        src={champSlide.champPlayerPhoto}
+                        alt={champSlide.playerName}
+                        referrerPolicy="no-referrer"
                         onClick={() =>
                           openZoom(
-                            champPlayerPhoto,
-                            `Champion · ${prevChampion.playerName} (${prevChampion.clubName})`,
+                            champSlide.champPlayerPhoto,
+                            `Champion · ${champSlide.playerName} (${champSlide.clubName})`,
                           )
                         }
-                        className="block h-36 w-36 sm:h-44 sm:w-44 rounded-2xl overflow-hidden border-2 border-[#F5B700]/80 bg-[#050811] shadow-[0_0_40px_-12px_rgba(245,183,0,0.45)] cursor-pointer"
-                      >
-                        <img
-                          src={champPlayerPhoto}
-                          alt={prevChampion.playerName}
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover object-top hover:scale-105 transition-transform"
-                        />
-                      </button>
+                        className="h-full w-full object-cover object-[50%_25%] cursor-pointer"
+                      />
                     ) : (
-                      <div className="h-36 w-36 sm:h-44 sm:w-44 rounded-2xl border-2 border-[#F5B700]/60 bg-[#0B1120] flex flex-col items-center justify-center gap-2">
-                        <Crown className="h-10 w-10 text-[#F5B700]" aria-hidden="true" />
+                      <div className="h-full w-full bg-[#0B1120] flex flex-col items-center justify-center gap-2">
+                        <Crown className="h-12 w-12 text-[#F5B700]" aria-hidden="true" />
                         <span className="text-xs font-semibold text-white">Champion</span>
                       </div>
                     )}
-                    {champClubPhoto && (
+                    {champSlide.champClubPhoto && (
                       <button
                         type="button"
                         onClick={() =>
-                          openZoom(champClubPhoto, `${prevChampion.clubName} Crest`)
+                          openZoom(champSlide.champClubPhoto, `${champSlide.clubName} Crest`)
                         }
-                        className="absolute -bottom-2 -right-2 h-11 w-11 rounded-lg overflow-hidden border-2 border-[#F5B700] bg-[#050811] shadow cursor-pointer"
-                        title={`${prevChampion.clubName} logo`}
+                        className="absolute bottom-3 right-3 h-12 w-12 rounded-xl overflow-hidden border-2 border-[#F5B700] bg-[#050811] shadow-lg cursor-pointer"
+                        title={`${champSlide.clubName} logo`}
                       >
                         <img
-                          src={champClubPhoto}
-                          alt={`${prevChampion.clubName} logo`}
+                          src={champSlide.champClubPhoto}
+                          alt={`${champSlide.clubName} logo`}
                           referrerPolicy="no-referrer"
                           className="h-full w-full object-cover"
                         />
                       </button>
                     )}
                   </div>
+                </div>
 
-                  {/* Runner-Up Portrait + Crest */}
-                  {prevChampion.runnerUpClub && (
-                    <div className="relative text-center">
-                      {runnerPlayerPhoto ? (
+                {/* Desktop fallback when no player photo uploaded */}
+                {!champSlide.champPlayerPhoto && (
+                  <div className="hidden lg:flex lg:col-span-5 items-center justify-end">
+                    <div className="relative h-56 w-56 rounded-2xl border-2 border-[#F5B700]/60 bg-[#0B1120] flex flex-col items-center justify-center gap-2">
+                      <Crown className="h-14 w-14 text-[#F5B700]" aria-hidden="true" />
+                      <span className="text-sm font-semibold text-white">Champion</span>
+                      {champSlide.champClubPhoto && (
                         <button
                           type="button"
                           onClick={() =>
-                            openZoom(
-                              runnerPlayerPhoto,
-                              `Runner-Up · ${prevChampion.runnerUpPlayer} (${prevChampion.runnerUpClub})`,
-                            )
+                            openZoom(champSlide.champClubPhoto, `${champSlide.clubName} Crest`)
                           }
-                          className="block h-24 w-24 sm:h-28 sm:w-28 rounded-xl overflow-hidden border border-[#00F0FF]/55 bg-[#050811] cursor-pointer"
+                          className="absolute -bottom-2.5 -right-2.5 h-12 w-12 rounded-xl overflow-hidden border-2 border-[#F5B700] bg-[#050811] shadow-lg cursor-pointer"
+                          title={`${champSlide.clubName} logo`}
                         >
                           <img
-                            src={runnerPlayerPhoto}
-                            alt={prevChampion.runnerUpPlayer || prevChampion.runnerUpClub}
-                            referrerPolicy="no-referrer"
-                            className="h-full w-full object-cover object-top hover:scale-105 transition-transform"
-                          />
-                        </button>
-                      ) : (
-                        <div className="h-24 w-24 sm:h-28 sm:w-28 rounded-xl border border-white/15 bg-[#0B1120] flex flex-col items-center justify-center gap-1">
-                          <span className="font-display text-xl font-bold text-slate-300">2nd</span>
-                          <span className="text-[11px] text-slate-400">Runner-Up</span>
-                        </div>
-                      )}
-                      {runnerClubPhoto && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            openZoom(runnerClubPhoto, `${prevChampion.runnerUpClub} Crest`)
-                          }
-                          className="absolute -bottom-2 -right-2 h-8 w-8 rounded-md overflow-hidden border border-[#00F0FF]/80 bg-[#050811] shadow cursor-pointer"
-                          title={`${prevChampion.runnerUpClub} logo`}
-                        >
-                          <img
-                            src={runnerClubPhoto}
-                            alt={`${prevChampion.runnerUpClub} logo`}
+                            src={champSlide.champClubPhoto}
+                            alt={`${champSlide.clubName} logo`}
                             referrerPolicy="no-referrer"
                             className="h-full w-full object-cover"
                           />
                         </button>
                       )}
                     </div>
-                  )}
-                </div>
+                  </div>
+                )}
               </>
             ) : (
               <div className="lg:col-span-12 space-y-4 max-w-2xl">
@@ -839,7 +960,7 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
           aria-label="Select highlight slide"
           className="flex items-center gap-2 sm:gap-3 overflow-x-auto"
         >
-          {SLIDE_LABELS.map((label, idx) => {
+          {slideLabels.map((label, idx) => {
             const active = idx === activeIndex;
             return (
               <button
