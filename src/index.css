@@ -51,6 +51,167 @@
   -webkit-backdrop-filter: blur(14px);
 }
 
+@keyframes ef-slash-a {
+  0% {
+    opacity: 0;
+    transform: translate3d(-120%, 0, 0) skewX(-24deg);
+  }
+  25% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0.14;
+    transform: translate3d(12%, 0, 0) skewX(-24deg);
+  }
+}
+
+@keyframes ef-slash-b {
+  0% {
+    opacity: 0;
+    transform: translate3d(120%, 0, 0) skewX(-24deg);
+  }
+  30% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0.12;
+    transform: translate3d(-10%, 0, 0) skewX(-24deg);
+  }
+}
+
+@keyframes ef-emblem-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.72) translate3d(0, 14px, 0);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.04) translate3d(0, -2px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ef-ring-pulse {
+  0% {
+    opacity: 0.7;
+    transform: scale(0.85);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.65);
+  }
+}
+
+@keyframes ef-wordmark-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ef-bar-fill {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes ef-light-sweep {
+  0% {
+    opacity: 0;
+    transform: translate3d(-100%, 0, 0) skewX(-20deg);
+  }
+  35% {
+    opacity: 0.6;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(260%, 0, 0) skewX(-20deg);
+  }
+}
+
+.ef-slash-cyan {
+  animation: ef-slash-a 0.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.ef-slash-gold {
+  animation: ef-slash-b 1.05s cubic-bezier(0.16, 1, 0.3, 1) 0.1s forwards;
+}
+
+.ef-emblem-in {
+  animation: ef-emblem-in 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.15s both;
+}
+
+.ef-ring-pulse {
+  animation: ef-ring-pulse 1.5s cubic-bezier(0.16, 1, 0.3, 1) 0.35s forwards;
+}
+
+.ef-wordmark-in {
+  animation: ef-wordmark-in 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.42s both;
+}
+
+.ef-subtitle-in {
+  animation: ef-wordmark-in 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.62s both;
+}
+
+.ef-bar-fill {
+  transform-origin: left center;
+  animation: ef-bar-fill 2.05s cubic-bezier(0.4, 0, 0.2, 1) 0.2s both;
+}
+
+.ef-light-sweep {
+  animation: ef-light-sweep 1.25s cubic-bezier(0.16, 1, 0.3, 1) 0.7s both;
+}
+
+@keyframes ef-logo-spin-3x {
+  0% {
+    transform: rotate(0deg) scale(0.86);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(1080deg) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes ef-slide-in-ltr {
+  0% {
+    opacity: 0;
+    transform: translate3d(-72px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.ef-logo-spin-3x {
+  animation: ef-logo-spin-3x 2.1s cubic-bezier(0.22, 1, 0.36, 1) 0.15s both;
+  will-change: transform, opacity;
+}
+
+.ef-slide-in-ltr {
+  animation: ef-slide-in-ltr 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.ef-slide-progress {
+  transform-origin: left center;
+  animation: ef-bar-fill 6s linear forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

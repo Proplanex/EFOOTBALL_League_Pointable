@@ -21,6 +21,7 @@ import {
   portalLogout,
 } from './services/supabaseRepository';
 import { PhotoZoomProvider } from './components/PhotoZoom';
+import { OpeningSplash } from './components/OpeningSplash';
 import { AuthModal } from './components/AuthModal';
 import { HomeView } from './components/HomeView';
 import { StandingsView } from './components/StandingsView';
@@ -55,6 +56,8 @@ export default function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [prefillUid, setPrefillUid] = useState<string | undefined>(undefined);
   const [dhakaClock, setDhakaClock] = useState(() => getDhakaClockString());
+  const [showSplash, setShowSplash] = useState(true);
+  const handleSplashFinish = useCallback(() => setShowSplash(false), []);
 
   // Live Asia/Dhaka clock
   useEffect(() => {
@@ -193,6 +196,7 @@ export default function App() {
 
   return (
     <PhotoZoomProvider>
+      {showSplash && <OpeningSplash onFinish={handleSplashFinish} />}
       <div className="min-h-screen bg-[#050811] text-slate-100 stadium-glow flex flex-col pb-20 md:pb-0">
         {/* Sticky Glassmorphic Header */}
         <header className="sticky top-0 z-40 h-14 md:h-16 glass-panel border-b border-white/[0.08]">
@@ -202,24 +206,13 @@ export default function App() {
               onClick={() => navigate('home')}
               className="flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <svg viewBox="0 0 32 32" className="h-7 w-7 shrink-0" aria-hidden="true">
-                <path
-                  d="M16 2 L28 7.5 V16.5 C28 23.2 22.8 27.9 16 30 C9.2 27.9 4 23.2 4 16.5 V7.5 Z"
-                  fill="#0B1120"
-                  stroke="#00F0FF"
-                  strokeWidth="2"
-                />
-                <path
-                  d="M10 17 H13.5 L15.2 12.5 L17.6 20 L19.2 16 H22"
-                  fill="none"
-                  stroke="#F5B700"
-                  strokeWidth="2.1"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
+              <img
+                src="/assets/aistudio/Gemini_Generated_Image_8c71eff7.png"
+                alt="eFootball Hub logo"
+                className="h-8 w-8 shrink-0 object-contain"
+              />
               <span className="font-display font-bold text-xl tracking-wide text-white whitespace-nowrap shrink-0">
-                PitchPulse OS
+                eFootball <span className="text-[#00F0FF]">Hub</span>
               </span>
             </button>
 
@@ -418,7 +411,7 @@ export default function App() {
         {/* Quiet Footer */}
         <footer className="hidden md:block border-t border-white/[0.06] py-6 mt-12">
           <div className="max-w-7xl mx-auto px-6 flex items-center justify-between text-xs text-slate-500">
-            <span>PitchPulse OS · Efootball Super League Season 2</span>
+            <span>eFootball Hub · Efootball Super League Season 2</span>
             <div className="flex items-center gap-4">
               <button
                 onClick={() => navigate('admin')}

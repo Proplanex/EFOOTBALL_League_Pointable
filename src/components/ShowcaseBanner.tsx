@@ -28,6 +28,16 @@ function getWinnerTeam(
   return teamsById.get(h >= a ? m.homeTeamId : m.awayTeamId) ?? null;
 }
 
+function findMatchingTeam(teams: Team[], clubName: string, playerName: string): Team | undefined {
+  const club = clubName.trim().toLowerCase();
+  const player = playerName.trim().toLowerCase();
+  if (!club && !player) return undefined;
+  return (
+    teams.find((t) => club && t.clubName.trim().toLowerCase() === club) ??
+    teams.find((t) => player && t.playerName.trim().toLowerCase() === player)
+  );
+}
+
 export function ShowcaseBanner({ snapshot, teamsById }: ShowcaseBannerProps) {
   const { openZoom } = usePhotoZoom();
   const [dismissedPopup, setDismissedPopup] = useState(false);
@@ -44,18 +54,59 @@ export function ShowcaseBanner({ snapshot, teamsById }: ShowcaseBannerProps) {
   const finalDone = isMatchDone(finalMatch);
   const semisDone = isMatchDone(sf1) && isMatchDone(sf2);
   const leagueChampion =
-    isLeagueOnly && snapshot.settings.tournamentStatus === 'COMPLETED' ? leader : null;
+    isLeagueOnly && snapshot.settings.tournamentStatus === 'COMPLETED' && leader && leader.mp > 0
+      ? leader
+      : null;
 
-  // STAGE 4: Crowned Champion (Knockout Final, League-Only Completed, or archived HoF between seasons)
-  if (finalDone || leagueChampion || (!leader && !sf1 && !sf2 && !finalMatch && latestArchived)) {
+  const hasCurrentSeasonProgress =
+    snapshot.matches.some((m) => m.matchStatus === 'Completed' || m.matchStatus === 'Live') ||
+    Boolean(sf1 || sf2 || finalMatch);
+
+  // STAGE 4: Crowned Champion (or Last Tournament Winner & Runner-Up before the next tournament starts)
+  if (finalDone || leagueChampion || (!hasCurrentSeasonProgress && latestArchived)) {
+    const isArchivedFallback = !finalDone && !leagueChampion && Boolean(latestArchived);
     const champTeam = finalDone && finalMatch
       ? getWinnerTeam(finalMatch, teamsById)
       : leagueChampion
         ? leagueChampion.team
-        : null;
-    const champClub = champTeam?.clubName ?? latestArchived?.clubName ?? 'Champion';
-    const champPlayer = champTeam?.playerName ?? latestArchived?.playerName ?? '';
-    const champPhoto = champTeam?.playerPhotoUrl || latestArchived?.photoUrl || '';
+        : latestArchived
+          ? (findMatchingTeam(snapshot.teams, latestArchived.clubName, latestArchived.playerName) ?? null)
+          : null;
+
+    const runnerTeam = finalDone && finalMatch
+      ? teamsById.get((finalMatch.homeScore ?? 0) >= (finalMatch.awayScore ?? 0) ? finalMatch.awayTeamId : finalMatch.homeTeamId) ?? null
+      : leagueChampion
+        ? (snapshot.standings[1]?.team ?? null)
+        : latestArchived
+          ? (findMatchingTeam(snapshot.teams, latestArchived.runnerUpClub, latestArchived.runnerUpPlayer) ?? null)
+          : null;
+
+    const champClub = isArchivedFallback
+      ? (latestArchived?.clubName ?? 'Champion')
+      : (champTeam?.clubName ?? latestArchived?.clubName ?? 'Champion');
+    const champPlayer = isArchivedFallback
+      ? (latestArchived?.playerName ?? '')
+      : (champTeam?.playerName ?? latestArchived?.playerName ?? '');
+    const champPlayerPhoto = isArchivedFallback
+      ? (latestArchived?.photoUrl || champTeam?.playerPhotoUrl || '')
+      : (champTeam?.playerPhotoUrl || latestArchived?.photoUrl || '');
+    const champClubPhoto = isArchivedFallback
+      ? (latestArchived?.clubPhotoUrl || champTeam?.clubPhotoUrl || '')
+      : (champTeam?.clubPhotoUrl || latestArchived?.clubPhotoUrl || '');
+
+    const runnerClub = isArchivedFallback
+      ? (latestArchived?.runnerUpClub ?? '')
+      : (runnerTeam?.clubName ?? '');
+    const runnerPlayer = isArchivedFallback
+      ? (latestArchived?.runnerUpPlayer ?? '')
+      : (runnerTeam?.playerName ?? '');
+    const runnerPlayerPhoto = isArchivedFallback
+      ? (latestArchived?.runnerUpPhotoUrl || runnerTeam?.playerPhotoUrl || '')
+      : (runnerTeam?.playerPhotoUrl || '');
+    const runnerClubPhoto = isArchivedFallback
+      ? (latestArchived?.runnerUpClubPhotoUrl || runnerTeam?.clubPhotoUrl || '')
+      : (runnerTeam?.clubPhotoUrl || '');
+
     const scoreText =
       finalDone && finalMatch
         ? `${teamsById.get(finalMatch.homeTeamId)?.clubName ?? ''} ${finalMatch.homeScore} – ${finalMatch.awayScore} ${teamsById.get(finalMatch.awayTeamId)?.clubName ?? ''}`
@@ -63,29 +114,58 @@ export function ShowcaseBanner({ snapshot, teamsById }: ShowcaseBannerProps) {
           ? `${leagueChampion.pts} PTS · GD ${leagueChampion.gd >= 0 ? '+' : ''}${leagueChampion.gd}`
           : latestArchived?.scoreline || 'Reigning Champion';
 
+    const bannerLabel = isArchivedFallback
+      ? `Reigning Champion · ${latestArchived?.seasonLabel ?? 'Last Season'}`
+      : 'Tournament Champion';
+
     return (
       <>
-        <section className="relative overflow-hidden rounded-2xl border border-[#F5B700]/60 bg-gradient-to-r from-[#261B02] via-[#13131A] to-[#0B1120] p-6 sm:p-7 shadow-[0_0_40px_-14px_rgba(245,183,0,0.45)]">
+        <section className="relative overflow-hidden rounded-2xl border border-[#F5B700]/60 bg-gradient-to-r from-[#261B02] via-[#13131A] to-[#0B1120] p-6 sm:p-7 shadow-[0_0_40px_-14px_rgba(245,183,0,0.45)] space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-6">
             <div className="flex items-center gap-4 min-w-0">
-              {champTeam ? (
-                <button
-                  onClick={() =>
-                    champTeam.clubPhotoUrl && openZoom(champTeam.clubPhotoUrl, `${champClub} Crest`)
-                  }
-                  className="cursor-pointer shrink-0"
-                >
-                  <ClubCrest team={champTeam} size="lg" />
-                </button>
-              ) : (
-                <div className="h-14 w-14 rounded-xl bg-[#F5B700]/15 border border-[#F5B700]/40 flex items-center justify-center shrink-0">
-                  <Crown className="h-7 w-7 text-[#F5B700]" aria-hidden="true" />
-                </div>
-              )}
+              <div className="relative shrink-0">
+                {champPlayerPhoto ? (
+                  <button
+                    type="button"
+                    onClick={() => openZoom(champPlayerPhoto, `Champion · ${champPlayer} (${champClub})`)}
+                    className="block h-16 w-16 sm:h-20 sm:w-20 rounded-xl overflow-hidden border-2 border-[#F5B700]/75 bg-[#050811] cursor-pointer"
+                  >
+                    <img
+                      src={champPlayerPhoto}
+                      alt={champPlayer}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover hover:scale-105 transition-transform"
+                    />
+                  </button>
+                ) : champTeam ? (
+                  <button
+                    type="button"
+                    onClick={() => champClubPhoto && openZoom(champClubPhoto, `${champClub} Crest`)}
+                    className={champClubPhoto ? 'cursor-pointer block' : 'block'}
+                  >
+                    <ClubCrest team={champTeam} size="lg" />
+                  </button>
+                ) : (
+                  <div className="h-16 w-16 rounded-xl bg-[#F5B700]/15 border border-[#F5B700]/40 flex items-center justify-center">
+                    <Crown className="h-8 w-8 text-[#F5B700]" aria-hidden="true" />
+                  </div>
+                )}
+                {champClubPhoto && champPlayerPhoto && (
+                  <button
+                    type="button"
+                    onClick={() => openZoom(champClubPhoto, `${champClub} Crest`)}
+                    className="absolute -bottom-1.5 -right-1.5 h-7 w-7 rounded-md overflow-hidden border border-[#F5B700]/80 bg-[#050811] shadow cursor-pointer"
+                    title={`${champClub} logo`}
+                  >
+                    <img src={champClubPhoto} alt={`${champClub} logo`} referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                  </button>
+                )}
+              </div>
+
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-[#F5B700] flex items-center gap-1.5">
-                  <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
-                  Tournament Champion
+                  <Trophy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  {bannerLabel}
                 </p>
                 <h2 className="font-display text-2xl sm:text-4xl font-bold text-white truncate">
                   {champClub}
@@ -94,31 +174,55 @@ export function ShowcaseBanner({ snapshot, teamsById }: ShowcaseBannerProps) {
               </div>
             </div>
 
-            <div className="flex items-center gap-5 shrink-0">
-              <div className="text-right">
-                <p className="text-xs text-slate-400">Championship Result</p>
-                <p className="font-mono-tabular text-base sm:text-lg font-bold text-[#F5B700]">
-                  {scoreText}
-                </p>
-              </div>
-              {champPhoto && (
-                <button
-                  onClick={() => openZoom(champPhoto, `${champPlayer} (${champClub})`)}
-                  className="cursor-pointer shrink-0"
-                >
-                  <img
-                    src={champPhoto}
-                    alt={champPlayer}
-                    referrerPolicy="no-referrer"
-                    className="h-20 w-16 rounded-xl object-cover border-2 border-[#F5B700]/70 bg-[#050811]"
-                  />
-                </button>
-              )}
+            <div className="flex flex-col sm:items-end gap-1 shrink-0">
+              <p className="text-xs text-slate-400">Championship Result</p>
+              <p className="font-mono-tabular text-base sm:text-lg font-bold text-[#F5B700] whitespace-nowrap">
+                {scoreText}
+              </p>
             </div>
           </div>
+
+          {runnerClub && (
+            <div className="pt-4 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="relative shrink-0">
+                  {runnerPlayerPhoto ? (
+                    <button
+                      type="button"
+                      onClick={() => openZoom(runnerPlayerPhoto, `Runner-Up · ${runnerPlayer} (${runnerClub})`)}
+                      className="block h-11 w-11 rounded-lg overflow-hidden border border-[#00F0FF]/50 bg-[#050811] cursor-pointer"
+                    >
+                      <img src={runnerPlayerPhoto} alt={runnerPlayer} referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                    </button>
+                  ) : (
+                    <div className="h-11 w-11 rounded-lg bg-white/[0.04] border border-white/10 flex items-center justify-center text-[11px] font-display font-bold text-slate-400">
+                      2nd
+                    </div>
+                  )}
+                  {runnerClubPhoto && (
+                    <button
+                      type="button"
+                      onClick={() => openZoom(runnerClubPhoto, `${runnerClub} Crest`)}
+                      className="absolute -bottom-1 -right-1 h-5 w-5 rounded overflow-hidden border border-[#00F0FF]/70 bg-[#050811] cursor-pointer"
+                      title={`${runnerClub} logo`}
+                    >
+                      <img src={runnerClubPhoto} alt={`${runnerClub} logo`} referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                    </button>
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] text-slate-400">Runner-Up</p>
+                  <p className="text-sm font-semibold text-white truncate">
+                    {runnerClub}
+                    {runnerPlayer ? <span className="font-normal text-slate-300"> · {runnerPlayer}</span> : null}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
         </section>
 
-        {/* Celebration Popup (only when finalMatch completed recently and user hasn't dismissed) */}
+        {/* Celebration Popup (only when current season final just finished) */}
         {!dismissedPopup && finalDone && (
           <div
             role="dialog"
@@ -275,8 +379,8 @@ export function ShowcaseBanner({ snapshot, teamsById }: ShowcaseBannerProps) {
     );
   }
 
-  // STAGE 1: Default Current League Leader Banner
-  if (!leader) return null;
+  // STAGE 1: Current League Leader Banner (only shown once the active season has started playing)
+  if (!leader || !hasCurrentSeasonProgress) return null;
 
   return (
     <section className="glass-panel rounded-2xl border border-[#00F0FF]/35 p-5 sm:p-6 flex flex-wrap items-center justify-between gap-5 shadow-[0_0_28px_-14px_rgba(0,240,255,0.35)]">
