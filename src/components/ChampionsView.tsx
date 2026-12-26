@@ -139,7 +139,7 @@ export function ChampionsView({ snapshot, teamsById }: ChampionsViewProps) {
       {showHeroBanner && (
         <section className="relative overflow-hidden rounded-2xl border border-[#F5B700]/45 bg-gradient-to-br from-[#1C1402] via-[#0B1120] to-[#081224] grid grid-cols-1 lg:grid-cols-12 items-stretch shadow-[0_0_40px_-16px_rgba(245,183,0,0.4)]">
           {/* Left Hero Portrait */}
-          <div className="lg:col-span-5 relative min-h-[260px] lg:min-h-[320px] bg-[#050811]">
+          <div className="lg:col-span-5 relative min-h-[300px] sm:min-h-[360px] lg:min-h-[380px] bg-[#050811]">
             <img
               src={champPlayerPhoto || HOF_IMAGE}
               alt={`${champClub} champion`}
@@ -147,7 +147,7 @@ export function ChampionsView({ snapshot, teamsById }: ChampionsViewProps) {
               onClick={() =>
                 champPlayerPhoto && openZoom(champPlayerPhoto, `Champion · ${champPlayer} (${champClub})`)
               }
-              className={`absolute inset-0 h-full w-full object-cover ${
+              className={`absolute inset-0 h-full w-full object-cover object-top ${
                 champPlayerPhoto ? 'opacity-95 cursor-pointer' : 'opacity-80'
               }`}
             />
@@ -237,7 +237,7 @@ export function ChampionsView({ snapshot, teamsById }: ChampionsViewProps) {
                             src={runnerPlayerPhoto}
                             alt={runnerPlayer}
                             referrerPolicy="no-referrer"
-                            className="h-full w-full object-cover"
+                            className="h-full w-full object-cover object-top"
                           />
                         </button>
                       ) : runnerFallbackTeam ? (
@@ -338,7 +338,7 @@ export function ChampionsView({ snapshot, teamsById }: ChampionsViewProps) {
                             src={champPhoto}
                             alt={`${entry.playerName} champion`}
                             referrerPolicy="no-referrer"
-                            className="h-full w-full object-cover hover:scale-105 transition-transform"
+                            className="h-full w-full object-cover object-top hover:scale-105 transition-transform"
                           />
                         </button>
                       ) : (
@@ -394,7 +394,7 @@ export function ChampionsView({ snapshot, teamsById }: ChampionsViewProps) {
                                 src={runnerPhoto}
                                 alt={`${entry.runnerUpPlayer} runner-up`}
                                 referrerPolicy="no-referrer"
-                                className="h-full w-full object-cover hover:scale-105 transition-transform"
+                                className="h-full w-full object-cover object-top hover:scale-105 transition-transform"
                               />
                             </button>
                           ) : (

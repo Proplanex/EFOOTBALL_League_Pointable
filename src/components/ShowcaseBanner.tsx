@@ -134,7 +134,7 @@ export function ShowcaseBanner({ snapshot, teamsById }: ShowcaseBannerProps) {
                       src={champPlayerPhoto}
                       alt={champPlayer}
                       referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover hover:scale-105 transition-transform"
+                      className="h-full w-full object-cover object-top hover:scale-105 transition-transform"
                     />
                   </button>
                 ) : champTeam ? (
@@ -192,7 +192,7 @@ export function ShowcaseBanner({ snapshot, teamsById }: ShowcaseBannerProps) {
                       onClick={() => openZoom(runnerPlayerPhoto, `Runner-Up · ${runnerPlayer} (${runnerClub})`)}
                       className="block h-11 w-11 rounded-lg overflow-hidden border border-[#00F0FF]/50 bg-[#050811] cursor-pointer"
                     >
-                      <img src={runnerPlayerPhoto} alt={runnerPlayer} referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                      <img src={runnerPlayerPhoto} alt={runnerPlayer} referrerPolicy="no-referrer" className="h-full w-full object-cover object-top" />
                     </button>
                   ) : (
                     <div className="h-11 w-11 rounded-lg bg-white/[0.04] border border-white/10 flex items-center justify-center text-[11px] font-display font-bold text-slate-400">
@@ -245,11 +245,40 @@ export function ShowcaseBanner({ snapshot, teamsById }: ShowcaseBannerProps) {
                 Official Tournament Champion
               </p>
               <div className="flex justify-center">
-                {champTeam ? (
-                  <ClubCrest team={champTeam} size="lg" />
-                ) : (
-                  <Crown className="h-12 w-12 text-[#F5B700]" aria-hidden="true" />
-                )}
+                <div className="relative inline-block">
+                  {champPlayerPhoto ? (
+                    <button
+                      type="button"
+                      onClick={() => openZoom(champPlayerPhoto, `Champion · ${champPlayer} (${champClub})`)}
+                      className="block h-28 w-28 sm:h-32 sm:w-32 rounded-2xl overflow-hidden border-2 border-[#F5B700] bg-[#050811] shadow-[0_0_28px_-6px_rgba(245,183,0,0.5)] cursor-pointer"
+                    >
+                      <img
+                        src={champPlayerPhoto}
+                        alt={champPlayer || `${champClub} champion`}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover object-top hover:scale-105 transition-transform"
+                      />
+                    </button>
+                  ) : champTeam ? (
+                    <ClubCrest team={champTeam} size="lg" />
+                  ) : (
+                    <Crown className="h-12 w-12 text-[#F5B700]" aria-hidden="true" />
+                  )}
+                  {champPlayerPhoto && (champClubPhoto || champTeam) && (
+                    <div className="absolute -bottom-2 -right-2 h-10 w-10 rounded-lg overflow-hidden border-2 border-[#F5B700] bg-[#050811] shadow-lg flex items-center justify-center">
+                      {champClubPhoto ? (
+                        <img
+                          src={champClubPhoto}
+                          alt={`${champClub} logo`}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : champTeam ? (
+                        <ClubCrest team={champTeam} size="sm" />
+                      ) : null}
+                    </div>
+                  )}
+                </div>
               </div>
               <div>
                 <h3 className="font-display text-3xl font-bold text-[#F5B700]">{champClub}</h3>
@@ -416,7 +445,7 @@ export function ShowcaseBanner({ snapshot, teamsById }: ShowcaseBannerProps) {
               src={leader.team.playerPhotoUrl}
               alt={leader.team.playerName}
               referrerPolicy="no-referrer"
-              className="h-16 w-16 rounded-xl object-cover border border-[#00F0FF]/50 bg-[#050811]"
+              className="h-16 w-16 rounded-xl object-cover object-top border border-[#00F0FF]/50 bg-[#050811]"
             />
           </button>
         )}

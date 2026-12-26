@@ -486,7 +486,7 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
                           src={leader.team.playerPhotoUrl}
                           alt={leader.team.playerName}
                           referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover hover:scale-105 transition-transform"
+                          className="h-full w-full object-cover object-top hover:scale-105 transition-transform"
                         />
                       </button>
                     ) : (
@@ -607,7 +607,7 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
                           src={topScorerRow.team.playerPhotoUrl}
                           alt={topScorerRow.team.playerName}
                           referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover hover:scale-105 transition-transform"
+                          className="h-full w-full object-cover object-top hover:scale-105 transition-transform"
                         />
                       </button>
                     ) : (
@@ -734,7 +734,7 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
                           src={champPlayerPhoto}
                           alt={prevChampion.playerName}
                           referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover hover:scale-105 transition-transform"
+                          className="h-full w-full object-cover object-top hover:scale-105 transition-transform"
                         />
                       </button>
                     ) : (
@@ -780,7 +780,7 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
                             src={runnerPlayerPhoto}
                             alt={prevChampion.runnerUpPlayer || prevChampion.runnerUpClub}
                             referrerPolicy="no-referrer"
-                            className="h-full w-full object-cover hover:scale-105 transition-transform"
+                            className="h-full w-full object-cover object-top hover:scale-105 transition-transform"
                           />
                         </button>
                       ) : (

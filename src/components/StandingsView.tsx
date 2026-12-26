@@ -115,7 +115,7 @@ export function StandingsView({ snapshot }: StandingsViewProps) {
                                 src={row.team.playerPhotoUrl}
                                 alt={row.team.playerName}
                                 referrerPolicy="no-referrer"
-                                className="h-7 w-7 rounded-full object-cover border border-[#00F0FF]/40 bg-[#050811]"
+                                className="h-7 w-7 rounded-full object-cover object-top border border-[#00F0FF]/40 bg-[#050811]"
                               />
                             </button>
                           )}
