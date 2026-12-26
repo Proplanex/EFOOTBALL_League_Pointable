@@ -60,7 +60,12 @@ export function ShowcaseBanner({ snapshot, teamsById }: ShowcaseBannerProps) {
 
   const hasCurrentSeasonProgress =
     snapshot.matches.some((m) => m.matchStatus === 'Completed' || m.matchStatus === 'Live') ||
-    Boolean(sf1 || sf2 || finalMatch);
+    Boolean(
+      sf1 ||
+        sf2 ||
+        finalMatch ||
+        snapshot.matches.some((m) => m.stage === 'ROUND_OF_16' || m.stage === 'QUARTER_FINAL'),
+    );
 
   // STAGE 4: Crowned Champion (or Last Tournament Winner & Runner-Up before the next tournament starts)
   if (finalDone || leagueChampion || (!hasCurrentSeasonProgress && latestArchived)) {

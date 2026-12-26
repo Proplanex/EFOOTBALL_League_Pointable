@@ -58,6 +58,7 @@ export interface SaveAccountPayload {
 export interface SaveMatchPayload {
   matchId?: string;
   stage: MatchStage;
+  groupName?: string;
   roundNumber: number;
   matchDate: string;
   matchTime: string;
@@ -76,6 +77,8 @@ export interface GenerateFixturesPayload {
   endDate: string;
   matchesPerDay: number;
   replaceLeague: boolean;
+  mode?: 'LEAGUE' | 'GROUP';
+  groupCount?: number;
 }
 
 export interface SaveRulePayload {
@@ -101,6 +104,8 @@ export interface UpdateSettingsPayload {
   regSeasonTitle?: string;
   regStart?: string | null;
   regEnd?: string | null;
+  groupCount?: number;
+  advancePerGroup?: number;
 }
 
 export interface HallOfFamePayload {
@@ -145,6 +150,9 @@ export interface TournamentRepository {
   saveMatch(payload: SaveMatchPayload): Promise<void>;
   deleteMatch(matchId: string): Promise<void>;
   generateFixtures(payload: GenerateFixturesPayload): Promise<{ createdCount: number }>;
+  setTeamGroups(assignments: Array<{ teamId: string; groupName: string }>): Promise<{ updatedCount: number }>;
+  generateRoundOf16(matchDate: string): Promise<void>;
+  generateQuarterFinals(matchDate: string): Promise<void>;
   generateSemiFinals(matchDate: string, pairingFormat?: PairingFormat): Promise<void>;
   generateGrandFinal(matchDate: string): Promise<void>;
   saveRule(payload: SaveRulePayload): Promise<void>;
@@ -248,6 +256,18 @@ const expressCloudSqlRepository: TournamentRepository = {
     });
     if (!res.ok) throw new Error(await parseError(res, 'Failed to generate fixtures.'));
     return (await res.json()) as { createdCount: number };
+  },
+
+  async setTeamGroups(): Promise<{ updatedCount: number }> {
+    throw new Error('World Cup group assignment requires Supabase backend (migration 008).');
+  },
+
+  async generateRoundOf16(): Promise<void> {
+    throw new Error('Round of 16 generation requires Supabase backend (migration 008).');
+  },
+
+  async generateQuarterFinals(): Promise<void> {
+    throw new Error('Quarter-Final generation requires Supabase backend (migration 008).');
   },
 
   async generateSemiFinals(matchDate: string): Promise<void> {

@@ -3,6 +3,7 @@ import { UserPlus } from 'lucide-react';
 import { apiTournamentRepository } from '../../services/repository';
 import { ClubCrest } from '../ClubCrest';
 import { usePhotoZoom } from '../PhotoZoom';
+import { getGroupLetters } from '../../lib/tournamentMath';
 import type { PaymentType, TournamentSnapshot } from '../../types/tournament';
 
 interface AdminTeamsTabProps {
@@ -13,6 +14,8 @@ interface AdminTeamsTabProps {
 
 export function AdminTeamsTab({ snapshot, busy, runAction }: AdminTeamsTabProps) {
   const { openZoom } = usePhotoZoom();
+  const isGroupMode = snapshot.settings.championMode === 'GROUP_KNOCKOUT';
+  const groupLetters = getGroupLetters(snapshot.settings.groupCount ?? 2);
   const [playerName, setPlayerName] = useState('');
   const [clubName, setClubName] = useState('');
   const [accountId, setAccountId] = useState('');
@@ -236,6 +239,7 @@ export function AdminTeamsTab({ snapshot, busy, runAction }: AdminTeamsTabProps)
                 <th className="py-3 px-4">UID</th>
                 <th className="py-3 px-4">Mobile</th>
                 <th className="py-3 px-4">Payment</th>
+                {isGroupMode && <th className="py-3 px-4">Group</th>}
                 <th className="py-3 px-4">Status</th>
               </tr>
             </thead>
@@ -266,6 +270,34 @@ export function AdminTeamsTab({ snapshot, busy, runAction }: AdminTeamsTabProps)
                     {t.paymentType || 'Free'}
                     {t.paymentRef ? ` · ${t.paymentRef}` : ''}
                   </td>
+                  {isGroupMode && (
+                    <td className="py-3 px-4">
+                      <select
+                        disabled={busy}
+                        aria-label={`Group for ${t.clubName}`}
+                        value={(t.groupName ?? '').toUpperCase()}
+                        onChange={(e) => {
+                          const nextGroup = e.target.value;
+                          void runAction(async () => {
+                            await apiTournamentRepository.setTeamGroups([
+                              { teamId: t.teamId, groupName: nextGroup },
+                            ]);
+                            return nextGroup
+                              ? `Moved ${t.clubName} to Group ${nextGroup}.`
+                              : `Removed ${t.clubName} from its group.`;
+                          });
+                        }}
+                        className="rounded bg-[#050811] border border-white/15 px-2 py-1 text-xs text-[#00F0FF]"
+                      >
+                        <option value="">None</option>
+                        {groupLetters.map((g) => (
+                          <option key={g} value={g}>
+                            Group {g}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                  )}
                   <td className="py-3 px-4">
                     <span
                       className={

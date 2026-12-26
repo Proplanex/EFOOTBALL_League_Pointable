@@ -2,6 +2,7 @@ import { Lock } from 'lucide-react';
 import { ClubCrest } from './ClubCrest';
 import { usePhotoZoom } from './PhotoZoom';
 import { formatDhakaDateLabel } from '../lib/dhakaTime';
+import { getMatchStageLabel } from '../lib/tournamentMath';
 import type { MatchRecord, Team } from '../types/tournament';
 
 interface MatchCardProps {
@@ -18,7 +19,7 @@ export function MatchCard({ match, teamsById, compact = false }: MatchCardProps)
 
   const isLive = match.matchStatus === 'Live';
   const isCompleted = match.matchStatus === 'Completed';
-  const isKnockout = match.stage !== 'LEAGUE';
+  const isKnockout = match.stage !== 'LEAGUE' && match.stage !== 'GROUP';
 
   return (
     <article
@@ -35,11 +36,7 @@ export function MatchCard({ match, teamsById, compact = false }: MatchCardProps)
           <span className="text-slate-300 font-medium">{match.matchId}</span>
           <span aria-hidden="true">·</span>
           <span className="truncate">
-            {isKnockout
-              ? match.stage === 'FINAL'
-                ? 'Grand Final'
-                : 'Semi-Final'
-              : `Round ${match.roundNumber}`}
+            {getMatchStageLabel(match.stage, match.groupName, match.roundNumber)}
           </span>
           {!compact && (
             <>

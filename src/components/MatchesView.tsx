@@ -3,6 +3,7 @@ import { Lock, Search, Trophy } from 'lucide-react';
 import { MatchCard } from './MatchCard';
 import { formatDhakaDateLabel } from '../lib/dhakaTime';
 import { getLeagueProgress } from '../lib/registration';
+import { getGroupLetters } from '../lib/tournamentMath';
 import type { MatchStatus, Team, TournamentSnapshot } from '../types/tournament';
 
 interface MatchesViewProps {
@@ -16,7 +17,11 @@ export function MatchesView({
   teamsById,
   initialMode = 'schedule',
 }: MatchesViewProps) {
-  const isLeagueOnly = snapshot.settings.championMode === 'LEAGUE_ONLY';
+  const mode = snapshot.settings.championMode;
+  const isLeagueOnly = mode === 'LEAGUE_ONLY';
+  const isGroupMode = mode === 'GROUP_KNOCKOUT';
+  const groupLetters = getGroupLetters(snapshot.settings.groupCount ?? 2);
+
   const [viewMode, setViewMode] = useState<'schedule' | 'knockout'>(
     isLeagueOnly ? 'schedule' : initialMode,
   );
@@ -24,6 +29,7 @@ export function MatchesView({
   const [statusFilter, setStatusFilter] = useState<'ALL' | MatchStatus>('ALL');
   const [teamFilter, setTeamFilter] = useState<string>('ALL');
   const [dateFilter, setDateFilter] = useState<string>('ALL');
+  const [groupFilter, setGroupFilter] = useState<string>('ALL');
 
   useEffect(() => {
     if (isLeagueOnly) {
@@ -34,22 +40,28 @@ export function MatchesView({
   }, [initialMode, isLeagueOnly]);
 
   const progress = getLeagueProgress(snapshot);
+  const scheduleStage = isGroupMode ? 'GROUP' : 'LEAGUE';
 
   const uniqueDates = useMemo(() => {
     const set = new Set<string>();
     for (const m of snapshot.matches) {
-      if (m.stage === 'LEAGUE') set.add(m.matchDate);
+      if (m.stage === scheduleStage) set.add(m.matchDate);
     }
     return Array.from(set).sort();
-  }, [snapshot.matches]);
+  }, [snapshot.matches, scheduleStage]);
 
+  const r16Matches = snapshot.matches.filter((m) => m.stage === 'ROUND_OF_16');
+  const qfMatches = snapshot.matches.filter((m) => m.stage === 'QUARTER_FINAL');
   const sfMatches = snapshot.matches.filter((m) => m.stage === 'SEMI_FINAL');
   const finalMatch = snapshot.matches.find((m) => m.stage === 'FINAL');
 
   const filteredMatches = useMemo(() => {
     const q = search.trim().toLowerCase();
     return snapshot.matches.filter((m) => {
-      if (m.stage !== 'LEAGUE') return false;
+      if (m.stage !== scheduleStage) return false;
+      if (isGroupMode && groupFilter !== 'ALL' && (m.groupName ?? '').toUpperCase() !== groupFilter) {
+        return false;
+      }
       if (statusFilter !== 'ALL' && m.matchStatus !== statusFilter) return false;
       if (teamFilter !== 'ALL' && m.homeTeamId !== teamFilter && m.awayTeamId !== teamFilter) {
         return false;
@@ -58,12 +70,12 @@ export function MatchesView({
       if (q) {
         const home = teamsById.get(m.homeTeamId);
         const away = teamsById.get(m.awayTeamId);
-        const hay = `${m.matchId} ${m.matchDate} ${home?.clubName ?? ''} ${home?.playerName ?? ''} ${away?.clubName ?? ''} ${away?.playerName ?? ''}`.toLowerCase();
+        const hay = `${m.matchId} ${m.groupName ?? ''} ${m.matchDate} ${home?.clubName ?? ''} ${home?.playerName ?? ''} ${away?.clubName ?? ''} ${away?.playerName ?? ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [snapshot.matches, statusFilter, teamFilter, dateFilter, search, teamsById]);
+  }, [snapshot.matches, scheduleStage, isGroupMode, groupFilter, statusFilter, teamFilter, dateFilter, search, teamsById]);
 
   const groupedByDate = useMemo(() => {
     const map = new Map<string, typeof filteredMatches>();
@@ -75,12 +87,22 @@ export function MatchesView({
     return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
   }, [filteredMatches]);
 
+  const hasR16Stage = isGroupMode && (progress.qualifierCount === 16 || r16Matches.length > 0);
+  const hasQfStage = isGroupMode && (progress.qualifierCount >= 8 || qfMatches.length > 0);
+  const hasSfStage = !isGroupMode || progress.qualifierCount >= 4 || sfMatches.length > 0;
+
   return (
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-3xl sm:text-4xl font-bold text-white tracking-tight">
-            {viewMode === 'knockout' ? 'Knockout Stage' : 'Matches & Fixtures'}
+            {viewMode === 'knockout'
+              ? isGroupMode
+                ? 'World Cup Knockout Bracket'
+                : 'Knockout Stage'
+              : isGroupMode
+                ? 'Group Stage Fixtures'
+                : 'Matches & Fixtures'}
           </h1>
           <p className="text-sm text-slate-400 mt-1">
             Normalized Asia/Dhaka schedule (YYYY-MM-DD) · {snapshot.matches.length} total fixtures
@@ -97,7 +119,7 @@ export function MatchesView({
                   : 'text-slate-300 hover:text-white'
               }`}
             >
-              League Schedule
+              {isGroupMode ? 'Group Schedule' : 'League Schedule'}
             </button>
             <button
               onClick={() => setViewMode('knockout')}
@@ -124,7 +146,8 @@ export function MatchesView({
                 {progress.allCompleted ? 'UNLOCKED' : 'LOCKED'}
               </span>
               <span className="text-slate-400">
-                · {progress.completed} / {progress.total} League Matches Completed
+                · {progress.completed} / {progress.total}{' '}
+                {isGroupMode ? 'Group Matches Completed' : 'League Matches Completed'}
               </span>
             </div>
             <div className="w-full sm:w-48 h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
@@ -137,20 +160,63 @@ export function MatchesView({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-center">
-            <div className="space-y-4">
+          {hasR16Stage && (
+            <div className="space-y-3">
               <h2 className="font-display text-xl font-bold text-[#00F0FF]">
-                Semi-Finals (Top 4 Seeded)
+                Round of 16 (Top 2 from Groups A–H)
               </h2>
-              {sfMatches.length === 0 ? (
-                <div className="glass-panel rounded-xl border border-white/[0.08] p-8 text-center text-sm text-slate-400">
-                  Semi-Finals (SF-1 &amp; SF-2) are locked until all league matches finish and the
-                  Tournament Admin generates the bracket.
+              {r16Matches.length === 0 ? (
+                <div className="glass-panel rounded-xl border border-white/[0.08] p-6 text-center text-sm text-slate-400">
+                  Round of 16 unlocks once all Group Stage matches are Completed.
                 </div>
               ) : (
-                sfMatches.map((m) => <MatchCard key={m.matchId} match={m} teamsById={teamsById} />)
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {r16Matches.map((m) => (
+                    <MatchCard key={m.matchId} match={m} teamsById={teamsById} compact />
+                  ))}
+                </div>
               )}
             </div>
+          )}
+
+          {hasQfStage && (
+            <div className="space-y-3">
+              <h2 className="font-display text-xl font-bold text-[#00F0FF]">
+                Quarter-Finals (8 Clubs)
+              </h2>
+              {qfMatches.length === 0 ? (
+                <div className="glass-panel rounded-xl border border-white/[0.08] p-6 text-center text-sm text-slate-400">
+                  {hasR16Stage
+                    ? 'Quarter-Finals unlock once all Round of 16 matches finish with non-tied scores.'
+                    : 'Quarter-Finals unlock once all Group Stage matches are Completed.'}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {qfMatches.map((m) => (
+                    <MatchCard key={m.matchId} match={m} teamsById={teamsById} compact />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className={`grid grid-cols-1 ${hasSfStage ? 'lg:grid-cols-2' : ''} gap-6 items-start`}>
+            {hasSfStage && (
+              <div className="space-y-4">
+                <h2 className="font-display text-xl font-bold text-[#00F0FF]">
+                  {isGroupMode ? 'Semi-Finals (Final 4)' : 'Semi-Finals (Top 4 Seeded)'}
+                </h2>
+                {sfMatches.length === 0 ? (
+                  <div className="glass-panel rounded-xl border border-white/[0.08] p-8 text-center text-sm text-slate-400">
+                    {hasQfStage
+                      ? 'Semi-Finals unlock once all Quarter-Final matches finish with non-tied scores.'
+                      : 'Semi-Finals (SF-1 & SF-2) are locked until the previous stage completes and the Tournament Admin generates the bracket.'}
+                  </div>
+                ) : (
+                  sfMatches.map((m) => <MatchCard key={m.matchId} match={m} teamsById={teamsById} />)
+                )}
+              </div>
+            )}
 
             <div className="space-y-4">
               <h2 className="font-display text-xl font-bold text-[#F5B700] flex items-center gap-2">
@@ -161,8 +227,9 @@ export function MatchesView({
                 <MatchCard match={finalMatch} teamsById={teamsById} />
               ) : (
                 <div className="glass-panel rounded-xl border border-[#F5B700]/25 p-8 text-center text-sm text-slate-400">
-                  The Grand Final unlocks automatically once both SF-1 and SF-2 have completed
-                  non-tied scores.
+                  {hasSfStage
+                    ? 'The Grand Final unlocks automatically once both SF-1 and SF-2 have completed non-tied scores.'
+                    : 'The Grand Final unlocks once all Group A & Group B matches are Completed.'}
                 </div>
               )}
             </div>
@@ -172,7 +239,7 @@ export function MatchesView({
         <>
           {/* Filters */}
           <div className="glass-panel rounded-xl border border-white/[0.08] p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-            <div className="md:col-span-4 relative">
+            <div className={`${isGroupMode ? 'md:col-span-3' : 'md:col-span-4'} relative`}>
               <Search
                 className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                 aria-hidden="true"
@@ -187,7 +254,25 @@ export function MatchesView({
               />
             </div>
 
-            <div className="md:col-span-3">
+            {isGroupMode && (
+              <div className="md:col-span-2">
+                <select
+                  value={groupFilter}
+                  onChange={(e) => setGroupFilter(e.target.value)}
+                  aria-label="Filter by group"
+                  className="w-full rounded-lg bg-[#050811] border border-white/10 px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-[#00F0FF]/60"
+                >
+                  <option value="ALL">All Groups</option>
+                  {groupLetters.map((g) => (
+                    <option key={g} value={g}>
+                      Group {g}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className={isGroupMode ? 'md:col-span-2' : 'md:col-span-3'}>
               <select
                 value={teamFilter}
                 onChange={(e) => setTeamFilter(e.target.value)}
@@ -246,6 +331,7 @@ export function MatchesView({
                   setStatusFilter('ALL');
                   setTeamFilter('ALL');
                   setDateFilter('ALL');
+                  setGroupFilter('ALL');
                 }}
                 className="px-4 py-2 text-xs font-semibold rounded-lg bg-white/10 text-white hover:bg-white/15 cursor-pointer"
               >

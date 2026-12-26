@@ -78,7 +78,7 @@ function getCurrentSeasonSummary(snapshot: TournamentSnapshot) {
   const mode = snapshot.settings.championMode;
   const finalMatch = snapshot.matches.find((m) => m.stage === 'FINAL');
   const isFinalDone =
-    mode === 'KNOCKOUT' &&
+    (mode === 'KNOCKOUT' || mode === 'GROUP_KNOCKOUT') &&
     finalMatch &&
     finalMatch.matchStatus === 'Completed' &&
     finalMatch.homeScore !== null &&

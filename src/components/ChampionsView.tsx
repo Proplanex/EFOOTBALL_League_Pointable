@@ -1,6 +1,7 @@
 import { Crown, Trophy } from 'lucide-react';
 import { ClubCrest } from './ClubCrest';
 import { usePhotoZoom } from './PhotoZoom';
+import { getTournamentModeLabel } from '../lib/tournamentMath';
 import type { Team, TournamentSnapshot } from '../types/tournament';
 
 interface ChampionsViewProps {
@@ -25,7 +26,7 @@ export function ChampionsView({ snapshot, teamsById }: ChampionsViewProps) {
   const mode = snapshot.settings.championMode;
   const finalMatch = snapshot.matches.find((m) => m.stage === 'FINAL');
   const isFinalDone = Boolean(
-    mode === 'KNOCKOUT' &&
+    (mode === 'KNOCKOUT' || mode === 'GROUP_KNOCKOUT') &&
       finalMatch &&
       finalMatch.matchStatus === 'Completed' &&
       finalMatch.homeScore !== null &&
@@ -130,7 +131,7 @@ export function ChampionsView({ snapshot, teamsById }: ChampionsViewProps) {
             Champions &amp; Hall of Fame
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            Mode: {mode === 'KNOCKOUT' ? 'Top-4 Knockout Final' : 'League Only'} · Permanent Archive
+            Mode: {getTournamentModeLabel(mode)} · Permanent Archive
           </p>
         </div>
       </header>

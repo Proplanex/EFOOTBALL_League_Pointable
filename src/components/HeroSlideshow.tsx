@@ -324,7 +324,11 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
                 <span className="text-slate-300">{snapshot.settings.seasonLabel}</span>
                 <span aria-hidden="true" className="text-slate-500">·</span>
                 <span className="text-[#F5B700]">
-                  {isLeagueOnly ? 'League Mode' : 'Double Round-Robin + Knockout'}
+                  {isLeagueOnly
+                    ? 'League Mode'
+                    : snapshot.settings.championMode === 'GROUP_KNOCKOUT'
+                      ? 'World Cup Groups + Knockout'
+                      : 'Double Round-Robin + Knockout'}
                 </span>
               </div>
 

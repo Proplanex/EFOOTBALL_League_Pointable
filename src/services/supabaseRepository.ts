@@ -1,6 +1,10 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { getDhakaDateString, normalizeDhakaDate } from '../lib/dhakaTime';
-import { buildRoundRobinPairs, computeStandings } from '../lib/tournamentMath';
+import {
+  buildGroupStageFixtures,
+  buildRoundRobinPairs,
+  computeStandings,
+} from '../lib/tournamentMath';
 import type {
   ChampionMode,
   HallOfFameEntry,
@@ -111,9 +115,11 @@ function formatRpcError(err: { message?: string; code?: string }, fnName: string
     const migration =
       fnName === 'rpc_admin_reset_season'
         ? '007_season_reset_rpc.sql'
-        : fnName.includes('hall_of_fame') || fnName === 'rpc_admin_archive_champion'
-          ? '006_hall_of_fame_photos.sql'
-          : '005_full_admin_and_registration_rpcs.sql';
+        : fnName === 'rpc_admin_set_team_groups'
+          ? '008_world_cup_group_format.sql'
+          : fnName.includes('hall_of_fame') || fnName === 'rpc_admin_archive_champion'
+            ? '006_hall_of_fame_photos.sql'
+            : '005_full_admin_and_registration_rpcs.sql';
     return new Error(
       `This feature requires running supabase/migrations/${migration} in your Supabase SQL Editor first.`,
     );
@@ -146,6 +152,8 @@ const DEFAULT_SETTINGS = {
   regSeasonTitle: 'Season 2',
   regStart: null as string | null,
   regEnd: null as string | null,
+  groupCount: 2,
+  advancePerGroup: 2,
 };
 
 export const supabaseTournamentRepository: TournamentRepository = {
@@ -186,11 +194,13 @@ export const supabaseTournamentRepository: TournamentRepository = {
       mobileNumber: t.mobile_number ? String(t.mobile_number) : '',
       paymentType: t.payment_type ? String(t.payment_type) : 'Free',
       paymentRef: t.payment_ref ? String(t.payment_ref) : '',
+      groupName: t.group_name ? String(t.group_name).toUpperCase() : '',
     }));
 
     const matches: MatchRecord[] = (matchesRes.data ?? []).map((m: Record<string, unknown>) => ({
       matchId: String(m.match_id),
       stage: String(m.stage ?? 'LEAGUE') as MatchStage,
+      groupName: m.group_name ? String(m.group_name).toUpperCase() : '',
       roundNumber: Number(m.round_number ?? 1),
       matchDate: normalizeDhakaDate(String(m.match_date)),
       matchTime: String(m.match_time ?? '21:00'),
@@ -212,7 +222,10 @@ export const supabaseTournamentRepository: TournamentRepository = {
           id: Number(s.id ?? 1),
           tournamentName: String(s.tournament_name ?? DEFAULT_SETTINGS.tournamentName),
           seasonLabel: String(s.season_label ?? DEFAULT_SETTINGS.seasonLabel),
-          tournamentFormat: 'DOUBLE_ROUND_ROBIN',
+          tournamentFormat:
+            String(s.tournament_format ?? 'KNOCKOUT') === 'GROUP_KNOCKOUT'
+              ? 'WORLD_CUP_GROUPS'
+              : 'DOUBLE_ROUND_ROBIN',
           championMode: String(s.tournament_format ?? 'KNOCKOUT') as ChampionMode,
           tournamentStatus: String(s.tournament_status ?? 'ACTIVE') as TournamentStatus,
           finalMatchId: s.final_match_id ? String(s.final_match_id) : null,
@@ -224,6 +237,8 @@ export const supabaseTournamentRepository: TournamentRepository = {
           regSeasonTitle: s.reg_season_title ? String(s.reg_season_title) : String(s.season_label ?? 'Season 2'),
           regStart: s.reg_start ? String(s.reg_start) : null,
           regEnd: s.reg_end ? String(s.reg_end) : null,
+          groupCount: s.group_count === 4 || s.group_count === 8 ? Number(s.group_count) : 2,
+          advancePerGroup: s.advance_per_group === 1 ? 1 : 2,
         }
       : DEFAULT_SETTINGS;
 
@@ -503,8 +518,33 @@ export const supabaseTournamentRepository: TournamentRepository = {
         p_match_status: payload.matchStatus,
         p_submitted_by: payload.submittedBy ?? null,
         p_is_locked: payload.isLocked ?? payload.matchStatus === 'Completed',
+        p_group_name: payload.stage === 'GROUP' ? (payload.groupName ?? '').toUpperCase() : '',
       });
       if (!error) return;
+      // Fallback to legacy 13-arg RPC if migration 008 has not been executed yet
+      if (
+        payload.stage !== 'GROUP' &&
+        payload.stage !== 'ROUND_OF_16' &&
+        payload.stage !== 'QUARTER_FINAL' &&
+        error.code === 'PGRST202'
+      ) {
+        const legacy = await client.rpc('rpc_admin_upsert_match', {
+          p_token: inMemoryPortalToken,
+          p_match_id: payload.matchId?.trim() || null,
+          p_stage: payload.stage,
+          p_round_number: payload.roundNumber,
+          p_match_date: normalizeDhakaDate(payload.matchDate),
+          p_match_time: payload.matchTime,
+          p_home_team_id: payload.homeTeamId,
+          p_away_team_id: payload.awayTeamId,
+          p_home_score: payload.homeScore,
+          p_away_score: payload.awayScore,
+          p_match_status: payload.matchStatus,
+          p_submitted_by: payload.submittedBy ?? null,
+          p_is_locked: payload.isLocked ?? payload.matchStatus === 'Completed',
+        });
+        if (!legacy.error) return;
+      }
       // Fallback to 002 RPC when only updating existing match scores
       if (payload.matchId?.trim() && (error.code === 'PGRST202' || error.message.includes('rpc_admin_upsert_match'))) {
         await rpcAdminSetMatchResult(
@@ -516,6 +556,14 @@ export const supabaseTournamentRepository: TournamentRepository = {
           payload.isLocked ?? payload.matchStatus === 'Completed',
         );
         return;
+      }
+      if (
+        error.code === 'PGRST202' &&
+        (payload.stage === 'GROUP' || payload.stage === 'ROUND_OF_16' || payload.stage === 'QUARTER_FINAL')
+      ) {
+        throw new Error(
+          'World Cup Group stages require running supabase/migrations/008_world_cup_group_format.sql in your Supabase SQL Editor first.',
+        );
       }
       throw formatRpcError(error, 'rpc_admin_upsert_match');
     }
@@ -533,6 +581,7 @@ export const supabaseTournamentRepository: TournamentRepository = {
     const { error } = await client.from('matches').upsert({
       match_id: matchId,
       stage: payload.stage,
+      group_name: payload.stage === 'GROUP' ? (payload.groupName ?? '').toUpperCase() : '',
       round_number: payload.roundNumber,
       match_date: matchDate,
       match_time: payload.matchTime,
@@ -573,19 +622,49 @@ export const supabaseTournamentRepository: TournamentRepository = {
       throw new Error('End date must be on or after the start date.');
     }
 
-    const { data: teamRows, error: teamErr } = await client
-      .from('teams')
-      .select('team_id')
-      .eq('status', 'ACTIVE')
-      .order('club_name', { ascending: true });
-    if (teamErr) throw new Error(teamErr.message);
+    const isGroupMode = payload.mode === 'GROUP';
 
-    const teamIds = (teamRows ?? []).map((t: { team_id: string }) => t.team_id);
-    if (teamIds.length < 2) {
-      throw new Error('At least 2 active teams are required to generate fixtures.');
+    let pairs: Array<{
+      stage: 'LEAGUE' | 'GROUP';
+      groupName: string;
+      roundNumber: number;
+      matchDate: string;
+      matchTime: string;
+      homeTeamId: string;
+      awayTeamId: string;
+    }> = [];
+
+    if (isGroupMode) {
+      const snap = await this.getSnapshot();
+      const groupCount = payload.groupCount ?? snap.settings.groupCount ?? 2;
+      const generated = buildGroupStageFixtures(
+        snap.teams,
+        groupCount,
+        payload.legs,
+        startNorm,
+        payload.matchesPerDay,
+      );
+      if (generated.length === 0) {
+        throw new Error('Assign at least 2 active teams per group before generating group fixtures.');
+      }
+      pairs = generated;
+    } else {
+      const { data: teamRows, error: teamErr } = await client
+        .from('teams')
+        .select('team_id')
+        .eq('status', 'ACTIVE')
+        .order('club_name', { ascending: true });
+      if (teamErr) throw new Error(teamErr.message);
+
+      const teamIds = (teamRows ?? []).map((t: { team_id: string }) => t.team_id);
+      if (teamIds.length < 2) {
+        throw new Error('At least 2 active teams are required to generate fixtures.');
+      }
+      pairs = buildRoundRobinPairs(teamIds, payload.legs, startNorm, payload.matchesPerDay).map(
+        (p) => ({ stage: 'LEAGUE' as const, groupName: '', ...p }),
+      );
     }
 
-    const pairs = buildRoundRobinPairs(teamIds, payload.legs, startNorm, payload.matchesPerDay);
     const lastDate = pairs[pairs.length - 1]?.matchDate;
     if (lastDate && lastDate > endNorm) {
       throw new Error(`Date range is too short. Extend end date to at least ${lastDate}.`);
@@ -597,6 +676,8 @@ export const supabaseTournamentRepository: TournamentRepository = {
         p_token: inMemoryPortalToken,
         p_replace_league: payload.replaceLeague,
         p_fixtures: pairs.map((p) => ({
+          stage: p.stage,
+          group_name: p.groupName,
           round_number: p.roundNumber,
           match_date: p.matchDate,
           match_time: p.matchTime,
@@ -610,7 +691,10 @@ export const supabaseTournamentRepository: TournamentRepository = {
     }
 
     if (payload.replaceLeague) {
-      const { error: delErr } = await client.from('matches').delete().eq('stage', 'LEAGUE');
+      const { error: delErr } = await client
+        .from('matches')
+        .delete()
+        .eq('stage', isGroupMode ? 'GROUP' : 'LEAGUE');
       if (delErr) throw new Error(delErr.message);
     }
 
@@ -622,7 +706,8 @@ export const supabaseTournamentRepository: TournamentRepository = {
 
     const rows = pairs.map((p, idx) => ({
       match_id: `M-${String(offset + idx + 1).padStart(3, '0')}`,
-      stage: 'LEAGUE',
+      stage: p.stage,
+      group_name: p.groupName,
       round_number: p.roundNumber,
       match_date: p.matchDate,
       match_time: p.matchTime,
@@ -638,6 +723,61 @@ export const supabaseTournamentRepository: TournamentRepository = {
     const { error: insErr } = await client.from('matches').insert(rows);
     if (insErr) throw new Error(insErr.message);
     return { createdCount: rows.length };
+  },
+
+  async setTeamGroups(assignments: Array<{ teamId: string; groupName: string }>): Promise<{ updatedCount: number }> {
+    const client = requireClient();
+    const token = requireAdminToken();
+    const { data, error } = await client.rpc('rpc_admin_set_team_groups', {
+      p_token: token,
+      p_assignments: assignments.map((a) => ({
+        team_id: a.teamId,
+        group_name: a.groupName.trim().toUpperCase(),
+      })),
+    });
+    if (error) throw formatRpcError(error, 'rpc_admin_set_team_groups');
+    const res = (data ?? {}) as Record<string, unknown>;
+    return { updatedCount: Number(res.updated_count ?? assignments.length) };
+  },
+
+  async generateRoundOf16(matchDate: string): Promise<void> {
+    const client = requireClient();
+    const normDate = normalizeDhakaDate(matchDate);
+    const token = requireAdminToken();
+    const { error } = await client.rpc('rpc_admin_generate_knockout', {
+      p_token: token,
+      p_stage: 'ROUND_OF_16',
+      p_match_date: normDate,
+      p_pairing_format: '1v4_2v3',
+    });
+    if (error) {
+      if (error.message.includes('Invalid knockout stage')) {
+        throw new Error(
+          'Round of 16 requires running supabase/migrations/008_world_cup_group_format.sql in your Supabase SQL Editor first.',
+        );
+      }
+      throw formatRpcError(error, 'rpc_admin_generate_knockout');
+    }
+  },
+
+  async generateQuarterFinals(matchDate: string): Promise<void> {
+    const client = requireClient();
+    const normDate = normalizeDhakaDate(matchDate);
+    const token = requireAdminToken();
+    const { error } = await client.rpc('rpc_admin_generate_knockout', {
+      p_token: token,
+      p_stage: 'QUARTER_FINAL',
+      p_match_date: normDate,
+      p_pairing_format: '1v4_2v3',
+    });
+    if (error) {
+      if (error.message.includes('Invalid knockout stage')) {
+        throw new Error(
+          'Quarter-Finals require running supabase/migrations/008_world_cup_group_format.sql in your Supabase SQL Editor first.',
+        );
+      }
+      throw formatRpcError(error, 'rpc_admin_generate_knockout');
+    }
   },
 
   async generateSemiFinals(matchDate: string, pairingFormat: PairingFormat = '1v4_2v3'): Promise<void> {
@@ -807,9 +947,34 @@ export const supabaseTournamentRepository: TournamentRepository = {
         p_reg_season_title: payload.regSeasonTitle ?? null,
         p_reg_start: payload.regStart ?? null,
         p_reg_end: payload.regEnd ?? null,
+        p_group_count: payload.groupCount ?? null,
+        p_advance_per_group: payload.advancePerGroup ?? null,
       });
-      if (error) throw formatRpcError(error, 'rpc_admin_update_settings');
-      return;
+      if (!error) return;
+      if (error.code === 'PGRST202' && payload.championMode !== 'GROUP_KNOCKOUT') {
+        const legacy = await client.rpc('rpc_admin_update_settings', {
+          p_token: inMemoryPortalToken,
+          p_tournament_name: payload.tournamentName ?? null,
+          p_season_label: payload.seasonLabel ?? null,
+          p_tournament_format: payload.championMode ?? null,
+          p_tournament_status: payload.tournamentStatus ?? null,
+          p_final_match_id: payload.finalMatchId === undefined ? null : (payload.finalMatchId ?? ''),
+          p_start_date: payload.startDate ? normalizeDhakaDate(payload.startDate) : null,
+          p_gift_note: payload.giftNote ?? null,
+          p_admin_name: payload.adminName ?? null,
+          p_reg_active: payload.regActive ?? null,
+          p_reg_season_title: payload.regSeasonTitle ?? null,
+          p_reg_start: payload.regStart ?? null,
+          p_reg_end: payload.regEnd ?? null,
+        });
+        if (!legacy.error) return;
+      }
+      if (error.code === 'PGRST202' && payload.championMode === 'GROUP_KNOCKOUT') {
+        throw new Error(
+          'World Cup Group Format requires running supabase/migrations/008_world_cup_group_format.sql in your Supabase SQL Editor first.',
+        );
+      }
+      throw formatRpcError(error, 'rpc_admin_update_settings');
     }
 
     const updateData: Record<string, unknown> = { updated_at: new Date().toISOString() };
@@ -820,6 +985,8 @@ export const supabaseTournamentRepository: TournamentRepository = {
     if (payload.finalMatchId !== undefined) updateData.final_match_id = payload.finalMatchId;
     if (payload.giftNote !== undefined) updateData.gift_note = payload.giftNote;
     if (payload.adminName !== undefined) updateData.admin_name = payload.adminName;
+    if (payload.groupCount !== undefined) updateData.group_count = payload.groupCount;
+    if (payload.advancePerGroup !== undefined) updateData.advance_per_group = payload.advancePerGroup;
     if (payload.registrationOpensAt !== undefined) {
       updateData.registration_opens_at = payload.registrationOpensAt;
     }

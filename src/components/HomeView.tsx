@@ -184,12 +184,12 @@ export function HomeView({ snapshot, teamsById, onNavigate, onOpenKnockout }: Ho
             <div className="space-y-0.5">
               <h2 className="font-display text-2xl font-bold text-white flex items-center gap-2">
                 <Swords className="h-5 w-5 text-[#F5B700]" aria-hidden="true" />
-                Knockout Stage
+                {progress.isGroupMode ? 'World Cup Knockout Stage' : 'Knockout Stage'}
               </h2>
               <p className="text-xs font-mono-tabular text-slate-400">
                 {progress.allCompleted
-                  ? `UNLOCKED · ${progress.completed}/${progress.total} league matches completed`
-                  : `LOCKED · ${progress.completed}/${progress.total} league matches completed`}
+                  ? `UNLOCKED · ${progress.completed}/${progress.total} ${progress.stageLabel} completed`
+                  : `LOCKED · ${progress.completed}/${progress.total} ${progress.stageLabel} completed`}
               </p>
             </div>
             <button
@@ -211,25 +211,44 @@ export function HomeView({ snapshot, teamsById, onNavigate, onOpenKnockout }: Ho
             />
           </div>
 
-          {progress.sf1 || progress.sf2 || progress.finalMatch ? (
+          {progress.r16Matches.length > 0 ||
+          progress.qfMatches.length > 0 ||
+          progress.sf1 ||
+          progress.sf2 ||
+          progress.finalMatch ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 pt-1">
+              {progress.finalMatch && (
+                <MatchCard match={progress.finalMatch} teamsById={teamsById} compact />
+              )}
               {progress.sf1 && (
                 <MatchCard match={progress.sf1} teamsById={teamsById} compact />
               )}
               {progress.sf2 && (
                 <MatchCard match={progress.sf2} teamsById={teamsById} compact />
               )}
-              {progress.finalMatch && (
-                <MatchCard match={progress.finalMatch} teamsById={teamsById} compact />
-              )}
+              {!progress.sf1 &&
+                !progress.sf2 &&
+                progress.qfMatches.slice(0, 4).map((m) => (
+                  <MatchCard key={m.matchId} match={m} teamsById={teamsById} compact />
+                ))}
+              {progress.qfMatches.length === 0 &&
+                !progress.sf1 &&
+                !progress.sf2 &&
+                progress.r16Matches.slice(0, 4).map((m) => (
+                  <MatchCard key={m.matchId} match={m} teamsById={teamsById} compact />
+                ))}
             </div>
           ) : (
             <div className="rounded-xl bg-[#050811]/60 border border-white/[0.06] p-4 flex items-center gap-3 text-xs text-slate-400">
               <Lock className="h-4 w-4 text-[#F5B700] shrink-0" aria-hidden="true" />
               <span>
                 {progress.allCompleted
-                  ? 'All league matches are complete. Admin can now generate Semi-Finals from the Admin Panel.'
-                  : 'Semi-Finals (Top 4) unlock automatically once every league fixture is marked Completed.'}
+                  ? progress.isGroupMode
+                    ? 'All group matches are complete. Admin can now generate the Knockout bracket from the Admin Panel.'
+                    : 'All league matches are complete. Admin can now generate Semi-Finals from the Admin Panel.'
+                  : progress.isGroupMode
+                    ? `Top ${progress.advancePerGroup} from each group advance once every group stage match is marked Completed.`
+                    : 'Semi-Finals (Top 4) unlock automatically once every league fixture is marked Completed.'}
               </span>
             </div>
           )}

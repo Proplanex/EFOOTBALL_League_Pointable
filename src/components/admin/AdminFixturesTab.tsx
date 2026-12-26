@@ -1,7 +1,13 @@
-import { useMemo, useState } from 'react';
-import { CalendarPlus, Lock, Plus, Trash2, Trophy } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { CalendarPlus, Lock, Plus, Shuffle, Trash2, Trophy, Users } from 'lucide-react';
 import { apiTournamentRepository } from '../../services/repository';
 import { getLeagueProgress } from '../../lib/registration';
+import {
+  buildGroupStageFixtures,
+  buildRandomGroupDraw,
+  getGroupLetters,
+  getMatchStageLabel,
+} from '../../lib/tournamentMath';
 import type {
   MatchRecord,
   MatchStage,
@@ -25,9 +31,46 @@ export function AdminFixturesTab({
   runAction,
 }: AdminFixturesTabProps) {
   const progress = getLeagueProgress(snapshot);
+  const isGroupMode = snapshot.settings.championMode === 'GROUP_KNOCKOUT';
+  const groupCount = snapshot.settings.groupCount ?? 2;
+  const advancePerGroup = snapshot.settings.advancePerGroup ?? 2;
+  const groupLetters = getGroupLetters(groupCount);
+  const qualifiers = groupCount * advancePerGroup;
 
-  // Round-robin generator
-  const [legs, setLegs] = useState(2);
+  // Draft group assignments for World Cup mode
+  const [groupDraft, setGroupDraft] = useState<Record<string, string>>(() => {
+    const map: Record<string, string> = {};
+    for (const t of snapshot.teams) {
+      map[t.teamId] = (t.groupName ?? '').toUpperCase();
+    }
+    return map;
+  });
+
+  useEffect(() => {
+    setGroupDraft((prev) => {
+      const next: Record<string, string> = {};
+      for (const t of snapshot.teams) {
+        next[t.teamId] = prev[t.teamId] !== undefined ? prev[t.teamId] : (t.groupName ?? '').toUpperCase();
+      }
+      return next;
+    });
+  }, [snapshot.teams]);
+
+  const draftDirty = snapshot.teams.some(
+    (t) => (groupDraft[t.teamId] ?? '') !== (t.groupName ?? '').toUpperCase(),
+  );
+
+  const handleAutoDraw = () => {
+    const draw = buildRandomGroupDraw(snapshot.teams, groupCount);
+    setGroupDraft((prev) => {
+      const next = { ...prev };
+      for (const item of draw) next[item.teamId] = item.groupName;
+      return next;
+    });
+  };
+
+  // Fixture generator (Round-robin or Group Stage)
+  const [legs, setLegs] = useState(isGroupMode ? 1 : 2);
   const [startDate, setStartDate] = useState(snapshot.dhakaToday);
   const [endDate, setEndDate] = useState(() => {
     const d = new Date();
@@ -39,9 +82,12 @@ export function AdminFixturesTab({
 
   const activeTeamsCount = snapshot.teams.filter((t) => t.status === 'ACTIVE').length;
   const previewFixtureCount = useMemo(() => {
+    if (isGroupMode) {
+      return buildGroupStageFixtures(snapshot.teams, groupCount, legs, startDate, matchesPerDay).length;
+    }
     if (activeTeamsCount < 2) return 0;
     return ((activeTeamsCount * (activeTeamsCount - 1)) / 2) * legs;
-  }, [activeTeamsCount, legs]);
+  }, [isGroupMode, snapshot.teams, groupCount, activeTeamsCount, legs, startDate, matchesPerDay]);
 
   // Gated knockout generator
   const [knockoutDate, setKnockoutDate] = useState(snapshot.dhakaTomorrow);
@@ -49,7 +95,8 @@ export function AdminFixturesTab({
 
   // Create / Inline Edit single match
   const [editId, setEditId] = useState('');
-  const [stage, setStage] = useState<MatchStage>('LEAGUE');
+  const [stage, setStage] = useState<MatchStage>(isGroupMode ? 'GROUP' : 'LEAGUE');
+  const [matchGroup, setMatchGroup] = useState('A');
   const [roundNumber, setRoundNumber] = useState(1);
   const [matchDate, setMatchDate] = useState(snapshot.dhakaToday);
   const [matchTime, setMatchTime] = useState('21:00');
@@ -62,6 +109,7 @@ export function AdminFixturesTab({
   const loadForEdit = (m: MatchRecord) => {
     setEditId(m.matchId);
     setStage(m.stage);
+    setMatchGroup(m.groupName || 'A');
     setRoundNumber(m.roundNumber);
     setMatchDate(m.matchDate);
     setMatchTime(m.matchTime);
@@ -75,7 +123,8 @@ export function AdminFixturesTab({
 
   const resetForm = () => {
     setEditId('');
-    setStage('LEAGUE');
+    setStage(isGroupMode ? 'GROUP' : 'LEAGUE');
+    setMatchGroup('A');
     setRoundNumber(1);
     setMatchDate(snapshot.dhakaToday);
     setMatchTime('21:00');
@@ -84,15 +133,166 @@ export function AdminFixturesTab({
     setMatchStatus('Upcoming');
   };
 
+  const groupedPreview = useMemo(() => {
+    const map = new Map<string, Team[]>();
+    for (const g of groupLetters) map.set(g, []);
+    const unassigned: Team[] = [];
+    for (const t of snapshot.teams) {
+      if (t.status !== 'ACTIVE') continue;
+      const g = (groupDraft[t.teamId] ?? '').toUpperCase();
+      if (g && map.has(g)) {
+        map.get(g)!.push(t);
+      } else {
+        unassigned.push(t);
+      }
+    }
+    return { map, unassigned };
+  }, [snapshot.teams, groupDraft, groupLetters]);
+
+  const canGenerateR16 = isGroupMode && qualifiers === 16 && progress.allCompleted;
+  const canGenerateQF =
+    isGroupMode &&
+    ((qualifiers === 16 && progress.r16Done) || (qualifiers === 8 && progress.allCompleted));
+  const canGenerateSF = isGroupMode
+    ? (qualifiers >= 8 && progress.qfDone) || (qualifiers === 4 && progress.allCompleted)
+    : progress.allCompleted;
+  const canGenerateFinal =
+    isGroupMode && qualifiers === 2 ? progress.allCompleted : progress.sfBothCompleted;
+
   return (
     <div className="space-y-6">
+      {/* World Cup Group Draw & Assignment Panel */}
+      {isGroupMode && (
+        <section className="glass-panel rounded-2xl border border-[#00F0FF]/30 p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-xl font-bold text-white flex items-center gap-2">
+                <Users className="h-5 w-5 text-[#00F0FF]" aria-hidden="true" />
+                World Cup Group Draw ({groupCount} Groups · Top {advancePerGroup} Advance)
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Auto-draw teams randomly or manually assign clubs to Groups {groupLetters[0]}–
+                {groupLetters[groupLetters.length - 1]}, then click Save Group Assignments.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                disabled={busy || activeTeamsCount === 0}
+                onClick={handleAutoDraw}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#F5B700]/40 bg-[#F5B700]/10 px-3.5 py-2 text-xs font-semibold text-[#F5B700] hover:bg-[#F5B700]/20 disabled:opacity-50 cursor-pointer"
+              >
+                <Shuffle className="h-3.5 w-3.5" aria-hidden="true" />
+                Auto-Draw Groups
+              </button>
+              <button
+                type="button"
+                disabled={busy || !draftDirty}
+                onClick={() =>
+                  void runAction(async () => {
+                    const assignments = snapshot.teams.map((t) => ({
+                      teamId: t.teamId,
+                      groupName: groupDraft[t.teamId] ?? '',
+                    }));
+                    const res = await apiTournamentRepository.setTeamGroups(assignments);
+                    return `Saved World Cup groups for ${res.updatedCount} teams.`;
+                  })
+                }
+                className="rounded-lg bg-[#00F0FF] px-4 py-2 text-xs font-semibold text-[#050811] hover:bg-[#4DF5FF] disabled:opacity-45 cursor-pointer"
+              >
+                Save Group Assignments
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5">
+            {groupLetters.map((g) => {
+              const list = groupedPreview.map.get(g) ?? [];
+              return (
+                <div
+                  key={g}
+                  className="rounded-xl bg-[#050811]/75 border border-white/10 p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between text-xs font-semibold">
+                    <span className="text-[#00F0FF]">Group {g}</span>
+                    <span className="font-mono-tabular text-slate-400">{list.length} clubs</span>
+                  </div>
+                  {list.length === 0 ? (
+                    <p className="text-[11px] text-slate-500">No teams assigned yet.</p>
+                  ) : (
+                    <ul className="space-y-1.5">
+                      {list.map((t) => (
+                        <li
+                          key={t.teamId}
+                          className="flex items-center justify-between gap-2 text-xs bg-white/[0.03] rounded-lg px-2.5 py-1.5"
+                        >
+                          <span className="text-slate-100 truncate">{t.clubName}</span>
+                          <select
+                            aria-label={`Group for ${t.clubName}`}
+                            value={groupDraft[t.teamId] ?? ''}
+                            onChange={(e) =>
+                              setGroupDraft((prev) => ({ ...prev, [t.teamId]: e.target.value }))
+                            }
+                            className="rounded bg-[#0B1120] border border-white/15 px-1.5 py-0.5 text-[11px] text-[#00F0FF]"
+                          >
+                            <option value="">None</option>
+                            {groupLetters.map((opt) => (
+                              <option key={opt} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                          </select>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {groupedPreview.unassigned.length > 0 && (
+            <div className="rounded-xl border border-[#F5B700]/25 bg-[#F5B700]/[0.05] p-3.5 space-y-2">
+              <p className="text-xs font-semibold text-[#F5B700]">
+                Unassigned Active Clubs ({groupedPreview.unassigned.length})
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {groupedPreview.unassigned.map((t) => (
+                  <div
+                    key={t.teamId}
+                    className="flex items-center gap-2 rounded-lg bg-[#050811] border border-white/10 px-2.5 py-1.5 text-xs"
+                  >
+                    <span className="text-white">{t.clubName}</span>
+                    <select
+                      aria-label={`Assign group for ${t.clubName}`}
+                      value={groupDraft[t.teamId] ?? ''}
+                      onChange={(e) =>
+                        setGroupDraft((prev) => ({ ...prev, [t.teamId]: e.target.value }))
+                      }
+                      className="rounded bg-[#0B1120] border border-white/15 px-1.5 py-0.5 text-[11px] text-[#F5B700]"
+                    >
+                      <option value="">Pick</option>
+                      {groupLetters.map((opt) => (
+                        <option key={opt} value={opt}>
+                          Group {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Auto Round-Robin Generator with Live Preview */}
+        {/* Auto Fixture Generator (Group Stage or League Round-Robin) */}
         <section className="glass-panel rounded-2xl border border-white/10 p-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-display text-xl font-bold text-white flex items-center gap-2">
               <CalendarPlus className="h-5 w-5 text-[#00F0FF]" aria-hidden="true" />
-              Auto Round-Robin Generator
+              {isGroupMode ? 'Group Stage Fixture Generator' : 'Auto Round-Robin Generator'}
             </h2>
             <span className="font-mono-tabular text-xs text-[#00F0FF]">
               Preview: {previewFixtureCount} matches
@@ -107,8 +307,8 @@ export function AdminFixturesTab({
                 onChange={(e) => setLegs(Number(e.target.value))}
                 className="w-full rounded-lg bg-[#050811] border border-white/10 px-3 py-2 text-slate-100"
               >
-                <option value={1}>1x Single Round-Robin</option>
-                <option value={2}>2x Double Round-Robin</option>
+                <option value={1}>1x Single Round-Robin (World Cup)</option>
+                <option value={2}>2x Double Round-Robin (Home &amp; Away)</option>
                 <option value={3}>3x Triple Round-Robin</option>
               </select>
             </label>
@@ -144,9 +344,16 @@ export function AdminFixturesTab({
           </div>
 
           <p className="text-xs text-slate-400 font-mono-tabular">
-            {activeTeamsCount} active teams × {legs}x = {previewFixtureCount} fixtures (~
-            {Math.max(1, Math.ceil(previewFixtureCount / Math.max(1, matchesPerDay)))} days)
+            {isGroupMode
+              ? `${groupCount} groups · interleaved matchdays · ${previewFixtureCount} fixtures (~${Math.max(1, Math.ceil(previewFixtureCount / Math.max(1, matchesPerDay)))} days)`
+              : `${activeTeamsCount} active teams × ${legs}x = ${previewFixtureCount} fixtures (~${Math.max(1, Math.ceil(previewFixtureCount / Math.max(1, matchesPerDay)))} days)`}
           </p>
+
+          {isGroupMode && draftDirty && (
+            <p className="text-xs text-[#F5B700]">
+              Save your group assignments above before generating group fixtures.
+            </p>
+          )}
 
           <label className="flex items-center gap-2 text-xs text-slate-300">
             <input
@@ -155,10 +362,10 @@ export function AdminFixturesTab({
               onChange={(e) => setReplaceLeague(e.target.checked)}
               className="accent-[#00F0FF]"
             />
-            Replace existing league fixtures
+            {isGroupMode ? 'Replace existing group stage fixtures' : 'Replace existing league fixtures'}
           </label>
           <button
-            disabled={busy}
+            disabled={busy || previewFixtureCount === 0 || (isGroupMode && draftDirty)}
             onClick={() =>
               void runAction(async () => {
                 const res = await apiTournamentRepository.generateFixtures({
@@ -167,13 +374,17 @@ export function AdminFixturesTab({
                   endDate,
                   matchesPerDay,
                   replaceLeague,
+                  mode: isGroupMode ? 'GROUP' : 'LEAGUE',
+                  groupCount: isGroupMode ? groupCount : undefined,
                 });
-                return `Generated ${res.createdCount} league fixtures.`;
+                return isGroupMode
+                  ? `Generated ${res.createdCount} World Cup group stage fixtures.`
+                  : `Generated ${res.createdCount} league fixtures.`;
               })
             }
             className="w-full rounded-lg border border-[#00F0FF]/40 bg-[#00F0FF]/10 py-2.5 text-sm font-semibold text-[#00F0FF] hover:bg-[#00F0FF]/20 disabled:opacity-50 cursor-pointer"
           >
-            Generate {previewFixtureCount} Fixtures
+            Generate {previewFixtureCount} {isGroupMode ? 'Group Fixtures' : 'Fixtures'}
           </button>
         </section>
 
@@ -182,7 +393,7 @@ export function AdminFixturesTab({
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-display text-xl font-bold text-[#F5B700] flex items-center gap-2">
               <Trophy className="h-5 w-5" aria-hidden="true" />
-              Gated Knockout Generator
+              {isGroupMode ? 'World Cup Knockout Generator' : 'Gated Knockout Generator'}
             </h2>
             <span className="text-xs font-mono-tabular text-slate-300 flex items-center gap-1">
               {!progress.allCompleted && <Lock className="h-3.5 w-3.5 text-[#F5B700]" aria-hidden="true" />}
@@ -200,40 +411,93 @@ export function AdminFixturesTab({
                 className="w-full rounded-lg bg-[#050811] border border-white/10 px-3 py-2 text-slate-100 font-mono-tabular"
               />
             </label>
-            <label className="space-y-1">
-              <span className="text-slate-400">Semi-Final Pairing Format</span>
-              <select
-                value={pairingFormat}
-                onChange={(e) => setPairingFormat(e.target.value as PairingFormat)}
-                className="w-full rounded-lg bg-[#050811] border border-white/10 px-3 py-2 text-slate-100"
-              >
-                <option value="1v4_2v3">1st vs 4th &amp; 2nd vs 3rd</option>
-                <option value="1v3_2v4">1st vs 3rd &amp; 2nd vs 4th</option>
-              </select>
-            </label>
+            {!isGroupMode ? (
+              <label className="space-y-1">
+                <span className="text-slate-400">Semi-Final Pairing Format</span>
+                <select
+                  value={pairingFormat}
+                  onChange={(e) => setPairingFormat(e.target.value as PairingFormat)}
+                  className="w-full rounded-lg bg-[#050811] border border-white/10 px-3 py-2 text-slate-100"
+                >
+                  <option value="1v4_2v3">1st vs 4th &amp; 2nd vs 3rd</option>
+                  <option value="1v3_2v4">1st vs 3rd &amp; 2nd vs 4th</option>
+                </select>
+              </label>
+            ) : (
+              <div className="rounded-lg bg-[#050811] border border-white/10 px-3 py-2 flex flex-col justify-center">
+                <span className="text-[11px] text-slate-400">Auto Crossover Seeding</span>
+                <span className="text-xs font-semibold text-[#00F0FF]">
+                  {qualifiers === 16
+                    ? 'A1vB2 .. H1vG2 (R16 → QF → SF → F)'
+                    : qualifiers === 8
+                      ? groupCount === 4
+                        ? 'A1vB2, C1vD2, B1vA2, D1vC2'
+                        : 'A1vB1, C1vD1, E1vF1, G1vH1'
+                      : qualifiers === 4
+                        ? groupCount === 2
+                          ? 'A1 vs B2 & B1 vs A2'
+                          : 'A1 vs B1 & C1 vs D1'
+                        : 'A1 vs B1 (Direct Final)'}
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {isGroupMode && qualifiers === 16 && (
+              <button
+                disabled={busy || !canGenerateR16}
+                onClick={() =>
+                  void runAction(async () => {
+                    await apiTournamentRepository.generateRoundOf16(knockoutDate);
+                    return 'Generated Round of 16 bracket (8 matches).';
+                  })
+                }
+                className="rounded-lg bg-[#00F0FF]/15 border border-[#00F0FF]/40 py-2.5 text-xs font-semibold text-[#00F0FF] hover:bg-[#00F0FF]/25 disabled:opacity-45 cursor-pointer"
+              >
+                Generate Round of 16
+              </button>
+            )}
+            {isGroupMode && qualifiers >= 8 && (
+              <button
+                disabled={busy || !canGenerateQF}
+                onClick={() =>
+                  void runAction(async () => {
+                    await apiTournamentRepository.generateQuarterFinals(knockoutDate);
+                    return 'Generated Quarter-Final bracket (4 matches).';
+                  })
+                }
+                className="rounded-lg bg-[#00F0FF]/15 border border-[#00F0FF]/40 py-2.5 text-xs font-semibold text-[#00F0FF] hover:bg-[#00F0FF]/25 disabled:opacity-45 cursor-pointer"
+              >
+                Generate Quarter-Finals
+              </button>
+            )}
+            {(!isGroupMode || qualifiers >= 4) && (
+              <button
+                disabled={busy || !canGenerateSF}
+                onClick={() =>
+                  void runAction(async () => {
+                    await apiTournamentRepository.generateSemiFinals(knockoutDate, pairingFormat);
+                    return isGroupMode
+                      ? 'Generated World Cup Semi-Finals (SF-1 & SF-2).'
+                      : pairingFormat === '1v3_2v4'
+                        ? 'Generated SF-1 (1st vs 3rd) and SF-2 (2nd vs 4th).'
+                        : 'Generated SF-1 (1st vs 4th) and SF-2 (2nd vs 3rd).';
+                  })
+                }
+                className="rounded-lg bg-[#F5B700]/15 border border-[#F5B700]/40 py-2.5 text-xs font-semibold text-[#F5B700] hover:bg-[#F5B700]/25 disabled:opacity-45 cursor-pointer"
+              >
+                Generate Semi-Finals
+              </button>
+            )}
             <button
-              disabled={busy || !progress.allCompleted}
-              onClick={() =>
-                void runAction(async () => {
-                  await apiTournamentRepository.generateSemiFinals(knockoutDate, pairingFormat);
-                  return pairingFormat === '1v3_2v4'
-                    ? 'Generated SF-1 (1st vs 3rd) and SF-2 (2nd vs 4th).'
-                    : 'Generated SF-1 (1st vs 4th) and SF-2 (2nd vs 3rd).';
-                })
-              }
-              className="rounded-lg bg-[#F5B700]/15 border border-[#F5B700]/40 py-2.5 text-xs font-semibold text-[#F5B700] hover:bg-[#F5B700]/25 disabled:opacity-45 cursor-pointer"
-            >
-              Generate Semi-Finals
-            </button>
-            <button
-              disabled={busy || !progress.sfBothCompleted}
+              disabled={busy || !canGenerateFinal}
               onClick={() =>
                 void runAction(async () => {
                   await apiTournamentRepository.generateGrandFinal(knockoutDate);
-                  return 'Grand Final created from Semi-Final winners.';
+                  return isGroupMode && qualifiers === 2
+                    ? 'Grand Final created from Group A & Group B winners.'
+                    : 'Grand Final created from Semi-Final winners.';
                 })
               }
               className="rounded-lg bg-[#F5B700] py-2.5 text-xs font-semibold text-[#050811] hover:bg-[#FFC933] disabled:opacity-45 cursor-pointer"
@@ -242,8 +506,9 @@ export function AdminFixturesTab({
             </button>
           </div>
           <p className="text-[11px] text-slate-400">
-            Semi-Finals unlock when all league matches are Completed. Grand Final unlocks when both
-            SF-1 and SF-2 have non-tied Completed results.
+            {isGroupMode
+              ? 'Each knockout round unlocks once all matches of the previous round are Completed with non-tied scores.'
+              : 'Semi-Finals unlock when all league matches are Completed. Grand Final unlocks when both SF-1 and SF-2 have non-tied Completed results.'}
           </p>
         </section>
       </div>
@@ -270,20 +535,40 @@ export function AdminFixturesTab({
               className="w-full rounded-lg bg-[#050811] border border-white/10 px-3 py-2 text-slate-100"
             >
               <option value="LEAGUE">League</option>
+              <option value="GROUP">Group Stage</option>
+              <option value="ROUND_OF_16">Round of 16</option>
+              <option value="QUARTER_FINAL">Quarter-Final</option>
               <option value="SEMI_FINAL">Semi-Final</option>
               <option value="FINAL">Grand Final</option>
             </select>
           </label>
-          <label className="space-y-1">
-            <span className="text-slate-400">Round</span>
-            <input
-              type="number"
-              min={1}
-              value={roundNumber}
-              onChange={(e) => setRoundNumber(Number(e.target.value))}
-              className="w-full rounded-lg bg-[#050811] border border-white/10 px-3 py-2 text-slate-100 font-mono-tabular"
-            />
-          </label>
+          {stage === 'GROUP' ? (
+            <label className="space-y-1">
+              <span className="text-slate-400">Group</span>
+              <select
+                value={matchGroup}
+                onChange={(e) => setMatchGroup(e.target.value)}
+                className="w-full rounded-lg bg-[#050811] border border-[#00F0FF]/40 px-3 py-2 text-slate-100"
+              >
+                {groupLetters.map((g) => (
+                  <option key={g} value={g}>
+                    Group {g}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <label className="space-y-1">
+              <span className="text-slate-400">Round</span>
+              <input
+                type="number"
+                min={1}
+                value={roundNumber}
+                onChange={(e) => setRoundNumber(Number(e.target.value))}
+                className="w-full rounded-lg bg-[#050811] border border-white/10 px-3 py-2 text-slate-100 font-mono-tabular"
+              />
+            </label>
+          )}
           <label className="space-y-1">
             <span className="text-slate-400">Date</span>
             <input
@@ -377,6 +662,7 @@ export function AdminFixturesTab({
               await apiTournamentRepository.saveMatch({
                 matchId: editId || undefined,
                 stage,
+                groupName: stage === 'GROUP' ? matchGroup : '',
                 roundNumber,
                 matchDate,
                 matchTime,
@@ -424,7 +710,9 @@ export function AdminFixturesTab({
               {snapshot.matches.map((m) => (
                 <tr key={m.matchId} className="hover:bg-white/[0.03]">
                   <td className="py-2.5 px-4 font-mono-tabular text-slate-300">{m.matchId}</td>
-                  <td className="py-2.5 px-4 text-slate-400">{m.stage}</td>
+                  <td className="py-2.5 px-4 text-slate-400">
+                    {getMatchStageLabel(m.stage, m.groupName, m.roundNumber)}
+                  </td>
                   <td className="py-2.5 px-4 font-mono-tabular text-slate-300">
                     {m.matchDate} {m.matchTime}
                   </td>

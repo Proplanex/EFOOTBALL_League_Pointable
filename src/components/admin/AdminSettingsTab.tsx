@@ -23,11 +23,27 @@ export function AdminSettingsTab({ snapshot, busy, runAction }: AdminSettingsTab
   const [tournamentName, setTournamentName] = useState(s.tournamentName);
   const [seasonLabel, setSeasonLabel] = useState(s.seasonLabel);
   const [championMode, setChampionMode] = useState<ChampionMode>(s.championMode);
+  const [groupCount, setGroupCount] = useState<number>(s.groupCount ?? 2);
+  const [advancePerGroup, setAdvancePerGroup] = useState<number>(s.advancePerGroup ?? 2);
   const [tournamentStatus, setTournamentStatus] = useState<TournamentStatus>(s.tournamentStatus);
   const [finalMatchId, setFinalMatchId] = useState(s.finalMatchId ?? '');
   const [startDate, setStartDate] = useState(s.startDate ?? '');
   const [adminName, setAdminName] = useState(s.adminName);
   const [giftNote, setGiftNote] = useState(s.giftNote);
+
+  const wcQualifiers = groupCount * advancePerGroup;
+  const wcPathPreview =
+    wcQualifiers === 16
+      ? 'Groups A–H → Round of 16 → Quarter-Finals → Semi-Finals → Final'
+      : wcQualifiers === 8
+        ? groupCount === 4
+          ? 'Groups A–D → Quarter-Finals → Semi-Finals → Final'
+          : 'Groups A–H → Quarter-Finals → Semi-Finals → Final'
+        : wcQualifiers === 4
+          ? groupCount === 2
+            ? 'Groups A–B → Semi-Finals (A1vB2, B1vA2) → Final'
+            : 'Groups A–D → Semi-Finals → Final'
+          : 'Groups A–B → Grand Final (A1 vs B1)';
 
   // Registration Portal Control
   const [regActive, setRegActive] = useState(Boolean(s.regActive));
@@ -75,10 +91,38 @@ export function AdminSettingsTab({ snapshot, busy, runAction }: AdminSettingsTab
               onChange={(e) => setChampionMode(e.target.value as ChampionMode)}
               className="w-full rounded-lg bg-[#050811] border border-white/15 px-3 py-2 text-sm text-white"
             >
-              <option value="KNOCKOUT">KNOCKOUT (SF + Final)</option>
+              <option value="KNOCKOUT">KNOCKOUT (League + SF + Final)</option>
+              <option value="GROUP_KNOCKOUT">WORLD CUP (Groups + Knockout)</option>
               <option value="LEAGUE_ONLY">LEAGUE_ONLY (Hide Knockout)</option>
             </select>
           </label>
+          {championMode === 'GROUP_KNOCKOUT' && (
+            <>
+              <label className="space-y-1">
+                <span className="text-[#00F0FF] font-medium">Number of Groups</span>
+                <select
+                  value={groupCount}
+                  onChange={(e) => setGroupCount(Number(e.target.value))}
+                  className="w-full rounded-lg bg-[#050811] border border-[#00F0FF]/40 px-3 py-2 text-sm text-white"
+                >
+                  <option value={2}>2 Groups (A, B)</option>
+                  <option value={4}>4 Groups (A, B, C, D)</option>
+                  <option value={8}>8 Groups (A – H · Full World Cup)</option>
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#00F0FF] font-medium">Qualify Per Group</span>
+                <select
+                  value={advancePerGroup}
+                  onChange={(e) => setAdvancePerGroup(Number(e.target.value))}
+                  className="w-full rounded-lg bg-[#050811] border border-[#00F0FF]/40 px-3 py-2 text-sm text-white"
+                >
+                  <option value={2}>Top 2 Advance (World Cup Classic)</option>
+                  <option value={1}>Top 1 Only (Group Winner)</option>
+                </select>
+              </label>
+            </>
+          )}
           <label className="space-y-1">
             <span className="text-slate-300">Tournament Status</span>
             <select
@@ -126,6 +170,11 @@ export function AdminSettingsTab({ snapshot, busy, runAction }: AdminSettingsTab
             />
           </label>
         </div>
+        {championMode === 'GROUP_KNOCKOUT' && (
+          <p className="text-xs rounded-lg bg-[#00F0FF]/[0.07] border border-[#00F0FF]/25 px-3.5 py-2.5 text-[#00F0FF]">
+            World Cup Path: <span className="text-white font-medium">{wcPathPreview}</span>
+          </p>
+        )}
         <button
           disabled={busy}
           onClick={() =>
@@ -134,6 +183,8 @@ export function AdminSettingsTab({ snapshot, busy, runAction }: AdminSettingsTab
                 tournamentName: tournamentName.trim(),
                 seasonLabel: seasonLabel.trim(),
                 championMode,
+                groupCount: championMode === 'GROUP_KNOCKOUT' ? groupCount : undefined,
+                advancePerGroup: championMode === 'GROUP_KNOCKOUT' ? advancePerGroup : undefined,
                 tournamentStatus,
                 finalMatchId: finalMatchId.trim() || '',
                 startDate: startDate || null,

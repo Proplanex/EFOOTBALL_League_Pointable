@@ -1,4 +1,4 @@
-import type { TournamentSettings, TournamentSnapshot } from '../types/tournament';
+import type { MatchRecord, TournamentSettings, TournamentSnapshot } from '../types/tournament';
 
 export type RegistrationWindowState = 'DISABLED' | 'UPCOMING' | 'OPEN' | 'CLOSED';
 
@@ -80,13 +80,34 @@ export function getRegistrationStatus(
   };
 }
 
+function areAllNonTiedCompleted(list: MatchRecord[], expectedCount: number): boolean {
+  if (list.length < expectedCount) return false;
+  return list.every(
+    (m) =>
+      m.matchStatus === 'Completed' &&
+      m.homeScore !== null &&
+      m.awayScore !== null &&
+      m.homeScore !== m.awayScore,
+  );
+}
+
 export function getLeagueProgress(snapshot: TournamentSnapshot) {
-  const leagueMatches = snapshot.matches.filter((m) => m.stage === 'LEAGUE');
-  const completed = leagueMatches.filter((m) => m.matchStatus === 'Completed').length;
-  const total = leagueMatches.length;
+  const isGroupMode = snapshot.settings.championMode === 'GROUP_KNOCKOUT';
+  const stageMatches = snapshot.matches.filter((m) =>
+    isGroupMode ? m.stage === 'GROUP' : m.stage === 'LEAGUE',
+  );
+  const completed = stageMatches.filter((m) => m.matchStatus === 'Completed').length;
+  const total = stageMatches.length;
   const allCompleted = total > 0 && completed === total;
+
+  const r16Matches = snapshot.matches.filter((m) => m.stage === 'ROUND_OF_16');
+  const qfMatches = snapshot.matches.filter((m) => m.stage === 'QUARTER_FINAL');
   const sf1 = snapshot.matches.find((m) => m.matchId === 'SF-1') ?? null;
   const sf2 = snapshot.matches.find((m) => m.matchId === 'SF-2') ?? null;
+  const sfMatches = snapshot.matches.filter((m) => m.stage === 'SEMI_FINAL');
+
+  const r16Done = areAllNonTiedCompleted(r16Matches, 8);
+  const qfDone = areAllNonTiedCompleted(qfMatches, 4);
   const sfBothCompleted = Boolean(
     sf1 &&
       sf2 &&
@@ -99,15 +120,30 @@ export function getLeagueProgress(snapshot: TournamentSnapshot) {
       sf1.homeScore !== sf1.awayScore &&
       sf2.homeScore !== sf2.awayScore,
   );
+
   const finalMatch =
     snapshot.matches.find(
       (m) => m.stage === 'FINAL' || m.matchId === snapshot.settings.finalMatchId,
     ) ?? null;
 
+  const groupCount = snapshot.settings.groupCount ?? 2;
+  const advancePerGroup = snapshot.settings.advancePerGroup ?? 2;
+  const qualifierCount = groupCount * advancePerGroup;
+
   return {
+    isGroupMode,
+    stageLabel: isGroupMode ? 'group matches' : 'league matches',
     completed,
     total,
     allCompleted,
+    groupCount,
+    advancePerGroup,
+    qualifierCount,
+    r16Matches,
+    qfMatches,
+    sfMatches,
+    r16Done,
+    qfDone,
     sf1,
     sf2,
     sfBothCompleted,

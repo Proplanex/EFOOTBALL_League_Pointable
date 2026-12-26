@@ -1,6 +1,12 @@
 export type MatchStatus = 'Upcoming' | 'Live' | 'Completed';
-export type MatchStage = 'LEAGUE' | 'SEMI_FINAL' | 'FINAL';
-export type ChampionMode = 'LEAGUE_ONLY' | 'KNOCKOUT';
+export type MatchStage =
+  | 'LEAGUE'
+  | 'GROUP'
+  | 'ROUND_OF_16'
+  | 'QUARTER_FINAL'
+  | 'SEMI_FINAL'
+  | 'FINAL';
+export type ChampionMode = 'LEAGUE_ONLY' | 'KNOCKOUT' | 'GROUP_KNOCKOUT';
 export type TournamentStatus = 'REGISTRATION' | 'ACTIVE' | 'COMPLETED';
 export type UserRole = 'admin' | 'player';
 export type PaymentType = 'Free' | 'Bkash' | 'Cash';
@@ -29,6 +35,7 @@ export interface Team {
   mobileNumber?: string;
   paymentType?: string;
   paymentRef?: string;
+  groupName?: string;
 }
 
 export interface PortalUserRow {
@@ -51,6 +58,7 @@ export interface PortalUserRow {
 export interface MatchRecord {
   matchId: string;
   stage: MatchStage;
+  groupName?: string;
   roundNumber: number;
   matchDate: string; // YYYY-MM-DD (Asia/Dhaka)
   matchTime: string; // HH:mm (Asia/Dhaka)
@@ -96,6 +104,8 @@ export interface TournamentSettings {
   regSeasonTitle?: string;
   regStart?: string | null;
   regEnd?: string | null;
+  groupCount?: number;
+  advancePerGroup?: number;
 }
 
 export interface RuleItem {
