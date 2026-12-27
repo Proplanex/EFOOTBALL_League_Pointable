@@ -137,12 +137,24 @@ export function AdminSettingsTab({ snapshot, busy, runAction }: AdminSettingsTab
           </label>
           <label className="space-y-1">
             <span className="text-slate-300">Final Match ID</span>
-            <input
-              value={finalMatchId}
+            <select
+              value={snapshot.matches.some((m) => m.matchId === finalMatchId) ? finalMatchId : ''}
               onChange={(e) => setFinalMatchId(e.target.value)}
-              placeholder="e.g. FINAL"
               className="w-full rounded-lg bg-[#050811] border border-white/15 px-3 py-2 text-sm text-white font-mono-tabular"
-            />
+            >
+              <option value="">None (Auto-detect Final)</option>
+              {[...snapshot.matches]
+                .sort((a, b) => {
+                  const aFinal = a.stage === 'FINAL' ? 0 : 1;
+                  const bFinal = b.stage === 'FINAL' ? 0 : 1;
+                  return aFinal - bFinal || a.matchId.localeCompare(b.matchId);
+                })
+                .map((m) => (
+                  <option key={m.matchId} value={m.matchId}>
+                    {m.matchId} ({m.stage})
+                  </option>
+                ))}
+            </select>
           </label>
           <label className="space-y-1">
             <span className="text-slate-300">Start Date</span>
@@ -179,6 +191,9 @@ export function AdminSettingsTab({ snapshot, busy, runAction }: AdminSettingsTab
           disabled={busy}
           onClick={() =>
             void runAction(async () => {
+              const validFinalId = snapshot.matches.some((m) => m.matchId === finalMatchId.trim())
+                ? finalMatchId.trim()
+                : '';
               await apiTournamentRepository.updateSettings({
                 tournamentName: tournamentName.trim(),
                 seasonLabel: seasonLabel.trim(),
@@ -186,7 +201,7 @@ export function AdminSettingsTab({ snapshot, busy, runAction }: AdminSettingsTab
                 groupCount: championMode === 'GROUP_KNOCKOUT' ? groupCount : undefined,
                 advancePerGroup: championMode === 'GROUP_KNOCKOUT' ? advancePerGroup : undefined,
                 tournamentStatus,
-                finalMatchId: finalMatchId.trim() || '',
+                finalMatchId: validFinalId,
                 startDate: startDate || null,
                 adminName: adminName.trim(),
                 giftNote,

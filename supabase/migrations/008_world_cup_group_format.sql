@@ -767,6 +767,12 @@ BEGIN
     RAISE EXCEPTION 'Advance per group must be 1 or 2.';
   END IF;
 
+  IF p_final_match_id IS NOT NULL AND trim(p_final_match_id) <> '' THEN
+    IF NOT EXISTS (SELECT 1 FROM public.matches WHERE match_id = trim(p_final_match_id)) THEN
+      RAISE EXCEPTION 'Match ID "%" does not exist yet. Leave Final Match ID blank until the Final match is created.', trim(p_final_match_id);
+    END IF;
+  END IF;
+
   UPDATE public.settings
   SET tournament_name = COALESCE(NULLIF(trim(p_tournament_name), ''), tournament_name),
       season_label = COALESCE(NULLIF(trim(p_season_label), ''), season_label),
