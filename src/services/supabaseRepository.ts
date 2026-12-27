@@ -28,6 +28,7 @@ import type {
   SaveRulePayload,
   TournamentRepository,
   UpdateSettingsPayload,
+  UpdateTeamPayload,
 } from './repository';
 
 export interface PortalSessionInfo {
@@ -117,9 +118,11 @@ function formatRpcError(err: { message?: string; code?: string }, fnName: string
         ? '007_season_reset_rpc.sql'
         : fnName === 'rpc_admin_set_team_groups'
           ? '008_world_cup_group_format.sql'
-          : fnName.includes('hall_of_fame') || fnName === 'rpc_admin_archive_champion'
-            ? '006_hall_of_fame_photos.sql'
-            : '005_full_admin_and_registration_rpcs.sql';
+          : fnName === 'rpc_admin_update_team'
+            ? '010_admin_team_photo_edit.sql'
+            : fnName.includes('hall_of_fame') || fnName === 'rpc_admin_archive_champion'
+              ? '006_hall_of_fame_photos.sql'
+              : '005_full_admin_and_registration_rpcs.sql';
     return new Error(
       `This feature requires running supabase/migrations/${migration} in your Supabase SQL Editor first.`,
     );
@@ -454,6 +457,65 @@ export const supabaseTournamentRepository: TournamentRepository = {
     if (error) throw formatRpcError(error, 'rpc_admin_register_team');
     const row = data as { team_id: string; account_id: string };
     return { teamId: row.team_id, accountId: row.account_id };
+  },
+
+  async adminUpdateTeam(payload: UpdateTeamPayload): Promise<void> {
+    const client = requireClient();
+    const token = requireAdminToken();
+    const { error } = await client.rpc('rpc_admin_update_team', {
+      p_token: token,
+      p_team_id: payload.teamId,
+      p_club_name: payload.clubName ?? null,
+      p_player_name: payload.playerName ?? null,
+      p_mobile_number: payload.mobileNumber ?? null,
+      p_payment_type: payload.paymentType ?? null,
+      p_payment_ref: payload.paymentRef ?? null,
+      p_club_color: payload.clubColor ?? null,
+      p_club_photo_url:
+        payload.clubPhotoUrl === undefined ? null : payload.clubPhotoUrl,
+      p_player_photo_url:
+        payload.playerPhotoUrl === undefined ? null : payload.playerPhotoUrl,
+      p_team_status: payload.teamStatus ?? null,
+    });
+
+    if (!error) return;
+
+    // If migration 010 isn't applied yet, gracefully fall back to rpc_admin_save_account
+    // for teams that already have a linked portal account (supports photo upload/replace).
+    if (error.code === 'PGRST202' || (error.message ?? '').includes('rpc_admin_update_team')) {
+      const clearingPhoto =
+        payload.clubPhotoUrl === '' || payload.playerPhotoUrl === '';
+      if (clearingPhoto) {
+        throw formatRpcError(error, 'rpc_admin_update_team');
+      }
+
+      const accounts = await this.listPortalAccounts();
+      const linked = accounts.find((a) => a.teamId === payload.teamId);
+      if (!linked) {
+        throw formatRpcError(error, 'rpc_admin_update_team');
+      }
+
+      const { error: saveErr } = await client.rpc('rpc_admin_save_account', {
+        p_token: token,
+        p_account_id: linked.accountId,
+        p_role: linked.role,
+        p_team_id: linked.teamId,
+        p_pin: '',
+        p_is_active: linked.isActive,
+        p_club_name: payload.clubName ?? null,
+        p_player_name: payload.playerName ?? null,
+        p_mobile_number: payload.mobileNumber ?? null,
+        p_payment_type: payload.paymentType ?? null,
+        p_payment_ref: payload.paymentRef ?? null,
+        p_club_photo_url: payload.clubPhotoUrl ?? null,
+        p_player_photo_url: payload.playerPhotoUrl ?? null,
+        p_team_status: payload.teamStatus ?? null,
+      });
+      if (saveErr) throw formatRpcError(saveErr, 'rpc_admin_save_account');
+      return;
+    }
+
+    throw formatRpcError(error, 'rpc_admin_update_team');
   },
 
   async savePortalAccount(payload: SaveAccountPayload): Promise<void> {

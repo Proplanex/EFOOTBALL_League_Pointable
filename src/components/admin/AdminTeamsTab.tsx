@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { UserPlus } from 'lucide-react';
+import { Pencil, UserPlus, X } from 'lucide-react';
 import { apiTournamentRepository } from '../../services/repository';
 import { ClubCrest } from '../ClubCrest';
 import { usePhotoZoom } from '../PhotoZoom';
 import { getGroupLetters } from '../../lib/tournamentMath';
-import type { PaymentType, TournamentSnapshot } from '../../types/tournament';
+import { PhotoUploadSlot } from './PhotoUploadSlot';
+import type { PaymentType, Team, TournamentSnapshot } from '../../types/tournament';
 
 interface AdminTeamsTabProps {
   snapshot: TournamentSnapshot;
@@ -26,15 +27,34 @@ export function AdminTeamsTab({ snapshot, busy, runAction }: AdminTeamsTabProps)
   const [clubColor, setClubColor] = useState('#00F0FF');
   const [clubPhotoUrl, setClubPhotoUrl] = useState('');
   const [playerPhotoUrl, setPlayerPhotoUrl] = useState('');
+  const [uploadError, setUploadError] = useState('');
 
-  const pickFile = (file: File | undefined, setter: (val: string) => void) => {
-    if (!file) return;
-    if (file.size > 1.5 * 1024 * 1024) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') setter(reader.result);
-    };
-    reader.readAsDataURL(file);
+  // Inline Edit Team & Photos state
+  const [editingTeam, setEditingTeam] = useState<Team | null>(null);
+  const [editClubName, setEditClubName] = useState('');
+  const [editPlayerName, setEditPlayerName] = useState('');
+  const [editMobile, setEditMobile] = useState('');
+  const [editPaymentType, setEditPaymentType] = useState<PaymentType>('Free');
+  const [editPaymentRef, setEditPaymentRef] = useState('');
+  const [editClubColor, setEditClubColor] = useState('#00F0FF');
+  const [editStatus, setEditStatus] = useState('ACTIVE');
+  const [editClubPhotoUrl, setEditClubPhotoUrl] = useState('');
+  const [editPlayerPhotoUrl, setEditPlayerPhotoUrl] = useState('');
+  const [editError, setEditError] = useState('');
+
+  const openEditTeam = (team: Team) => {
+    setEditingTeam(team);
+    setEditClubName(team.clubName);
+    setEditPlayerName(team.playerName);
+    setEditMobile(team.mobileNumber ?? '');
+    const pType = team.paymentType === 'Bkash' || team.paymentType === 'Cash' ? team.paymentType : 'Free';
+    setEditPaymentType(pType);
+    setEditPaymentRef(team.paymentRef ?? '');
+    setEditClubColor(team.clubColor || '#00F0FF');
+    setEditStatus(team.status || 'ACTIVE');
+    setEditClubPhotoUrl(team.clubPhotoUrl ?? '');
+    setEditPlayerPhotoUrl(team.playerPhotoUrl ?? '');
+    setEditError('');
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -61,6 +81,7 @@ export function AdminTeamsTab({ snapshot, busy, runAction }: AdminTeamsTabProps)
       setPaymentRef('');
       setClubPhotoUrl('');
       setPlayerPhotoUrl('');
+      setUploadError('');
       return `Registered ${res.teamId} (UID: ${res.accountId}).`;
     });
   };
@@ -175,43 +196,27 @@ export function AdminTeamsTab({ snapshot, busy, runAction }: AdminTeamsTabProps)
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-white/[0.08] text-xs">
-          <div className="flex items-center gap-3">
-            <div className="h-12 w-12 rounded-lg border border-[#F5B700]/40 bg-[#050811] overflow-hidden shrink-0 flex items-center justify-center text-[10px] text-slate-500">
-              {clubPhotoUrl ? (
-                <img src={clubPhotoUrl} alt="Club preview" className="h-full w-full object-cover" />
-              ) : (
-                'Logo'
-              )}
-            </div>
-            <label className="flex-1 space-y-1">
-              <span className="text-slate-300 block">Club Logo (optional, &lt;1.5MB)</span>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={(e) => pickFile(e.target.files?.[0], setClubPhotoUrl)}
-                className="text-xs text-slate-400 file:mr-2 file:rounded file:border-0 file:bg-white/10 file:px-2.5 file:py-1 file:text-xs file:text-white"
-              />
-            </label>
-          </div>
-          <div className="flex items-center gap-3">
-            <div className="h-12 w-12 rounded-lg border border-[#00F0FF]/40 bg-[#050811] overflow-hidden shrink-0 flex items-center justify-center text-[10px] text-slate-500">
-              {playerPhotoUrl ? (
-                <img src={playerPhotoUrl} alt="Player preview" className="h-full w-full object-cover" />
-              ) : (
-                'Photo'
-              )}
-            </div>
-            <label className="flex-1 space-y-1">
-              <span className="text-slate-300 block">Player Photo (optional, &lt;1.5MB)</span>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={(e) => pickFile(e.target.files?.[0], setPlayerPhotoUrl)}
-                className="text-xs text-slate-400 file:mr-2 file:rounded file:border-0 file:bg-white/10 file:px-2.5 file:py-1 file:text-xs file:text-white"
-              />
-            </label>
-          </div>
+          <PhotoUploadSlot
+            label="Club Logo (optional)"
+            accent="gold"
+            value={clubPhotoUrl}
+            onChange={setClubPhotoUrl}
+            onError={setUploadError}
+          />
+          <PhotoUploadSlot
+            label="Player Photo (optional)"
+            accent="cyan"
+            value={playerPhotoUrl}
+            onChange={setPlayerPhotoUrl}
+            onError={setUploadError}
+            portrait
+          />
         </div>
+        {uploadError && (
+          <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+            {uploadError}
+          </div>
+        )}
 
         <button
           type="submit"
@@ -222,6 +227,161 @@ export function AdminTeamsTab({ snapshot, busy, runAction }: AdminTeamsTabProps)
         </button>
       </form>
 
+      {editingTeam && (
+        <section className="glass-panel rounded-2xl border border-[#F5B700]/45 p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display text-xl font-bold text-[#F5B700]">
+                Edit Team &amp; Photos · {editingTeam.teamId} ({editingTeam.clubName})
+              </h3>
+              <p className="text-xs text-slate-400">
+                Upload, replace, or clear player photo and club logo. Large photos are resized automatically.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setEditingTeam(null)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+              aria-label="Close edit team panel"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+            <label className="space-y-1">
+              <span className="text-slate-300">Club Name</span>
+              <input
+                value={editClubName}
+                onChange={(e) => setEditClubName(e.target.value)}
+                className="w-full rounded-lg bg-[#050811] border border-white/15 px-3 py-2 text-sm text-white focus:outline-none focus:border-[#00F0FF]"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-slate-300">Player Name</span>
+              <input
+                value={editPlayerName}
+                onChange={(e) => setEditPlayerName(e.target.value)}
+                className="w-full rounded-lg bg-[#050811] border border-white/15 px-3 py-2 text-sm text-white focus:outline-none focus:border-[#00F0FF]"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-slate-300">Mobile Number</span>
+              <input
+                value={editMobile}
+                onChange={(e) => setEditMobile(e.target.value)}
+                className="w-full rounded-lg bg-[#050811] border border-white/15 px-3 py-2 text-sm text-white font-mono-tabular focus:outline-none focus:border-[#00F0FF]"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-slate-300">Payment Type</span>
+              <select
+                value={editPaymentType}
+                onChange={(e) => setEditPaymentType(e.target.value as PaymentType)}
+                className="w-full rounded-lg bg-[#050811] border border-white/15 px-3 py-2 text-sm text-white focus:outline-none focus:border-[#00F0FF]"
+              >
+                <option value="Free">Free / No Entry Fee</option>
+                <option value="Bkash">Bkash</option>
+                <option value="Cash">Cash</option>
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="text-slate-300">Payment Ref</span>
+              <input
+                value={editPaymentRef}
+                onChange={(e) => setEditPaymentRef(e.target.value)}
+                className="w-full rounded-lg bg-[#050811] border border-white/15 px-3 py-2 text-sm text-white font-mono-tabular focus:outline-none focus:border-[#00F0FF]"
+              />
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="space-y-1">
+                <span className="text-slate-300">Status</span>
+                <select
+                  value={editStatus}
+                  onChange={(e) => setEditStatus(e.target.value)}
+                  className="w-full rounded-lg bg-[#050811] border border-white/15 px-2.5 py-2 text-sm text-white focus:outline-none focus:border-[#00F0FF]"
+                >
+                  <option value="ACTIVE">ACTIVE</option>
+                  <option value="INACTIVE">INACTIVE</option>
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-300">Color</span>
+                <input
+                  type="color"
+                  value={editClubColor}
+                  onChange={(e) => setEditClubColor(e.target.value)}
+                  className="h-9 w-full rounded-lg bg-[#050811] border border-white/15 px-1 py-1 cursor-pointer"
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <PhotoUploadSlot
+              label="Player Photo"
+              accent="cyan"
+              value={editPlayerPhotoUrl}
+              onChange={setEditPlayerPhotoUrl}
+              onError={setEditError}
+              portrait
+            />
+            <PhotoUploadSlot
+              label="Club Logo"
+              accent="gold"
+              value={editClubPhotoUrl}
+              onChange={setEditClubPhotoUrl}
+              onError={setEditError}
+            />
+          </div>
+
+          {editError && (
+            <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+              {editError}
+            </div>
+          )}
+
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void runAction(async () => {
+                  const clubChanged = editClubPhotoUrl !== (editingTeam.clubPhotoUrl ?? '');
+                  const playerChanged = editPlayerPhotoUrl !== (editingTeam.playerPhotoUrl ?? '');
+                  await apiTournamentRepository.adminUpdateTeam({
+                    teamId: editingTeam.teamId,
+                    clubName: editClubName.trim() || undefined,
+                    playerName: editPlayerName.trim() || undefined,
+                    mobileNumber: editMobile.trim(),
+                    paymentType: editPaymentType,
+                    paymentRef: editPaymentType === 'Free' ? '' : editPaymentRef.trim(),
+                    clubColor: editClubColor,
+                    teamStatus: editStatus,
+                    clubPhotoUrl: clubChanged ? editClubPhotoUrl : undefined,
+                    playerPhotoUrl: playerChanged ? editPlayerPhotoUrl : undefined,
+                  });
+                  const label = editClubName.trim() || editingTeam.clubName;
+                  setEditingTeam(null);
+                  setEditError('');
+                  return `Updated ${label} (${editingTeam.teamId}).`;
+                })
+              }
+              className="rounded-lg bg-[#F5B700] px-5 py-2 text-sm font-semibold text-[#050811] hover:bg-[#FFC933] disabled:opacity-50 cursor-pointer"
+            >
+              Save Team &amp; Photos
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditingTeam(null)}
+              className="rounded-lg border border-white/15 px-4 py-2 text-sm text-slate-300 hover:bg-white/10 cursor-pointer"
+            >
+              Cancel
+            </button>
+          </div>
+        </section>
+      )}
+
       <section className="glass-panel rounded-2xl border border-white/10 overflow-hidden">
         <div className="p-5 border-b border-white/[0.08] flex items-center justify-between">
           <h3 className="font-display text-xl font-bold text-white">Registered Teams</h3>
@@ -230,7 +390,7 @@ export function AdminTeamsTab({ snapshot, busy, runAction }: AdminTeamsTabProps)
           </span>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[780px] text-left text-xs border-collapse">
+          <table className="w-full min-w-[820px] text-left text-xs border-collapse">
             <thead className="bg-[#050811] text-slate-400 border-b border-white/[0.08]">
               <tr>
                 <th className="py-3 px-4">Team ID</th>
@@ -241,6 +401,7 @@ export function AdminTeamsTab({ snapshot, busy, runAction }: AdminTeamsTabProps)
                 <th className="py-3 px-4">Payment</th>
                 {isGroupMode && <th className="py-3 px-4">Group</th>}
                 <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/[0.05]">
@@ -259,7 +420,32 @@ export function AdminTeamsTab({ snapshot, busy, runAction }: AdminTeamsTabProps)
                       <span className="font-semibold text-white">{t.clubName}</span>
                     </div>
                   </td>
-                  <td className="py-3 px-4 text-slate-200">{t.playerName}</td>
+                  <td className="py-3 px-4">
+                    <div className="flex items-center gap-2.5">
+                      {t.playerPhotoUrl ? (
+                        <button
+                          type="button"
+                          onClick={() => openZoom(t.playerPhotoUrl, `${t.playerName} (${t.clubName})`)}
+                          className="h-8 w-8 rounded-full border border-[#00F0FF]/40 overflow-hidden shrink-0 cursor-pointer"
+                          title="View player photo"
+                        >
+                          <img
+                            src={t.playerPhotoUrl}
+                            alt={t.playerName}
+                            className="h-full w-full object-cover object-[50%_20%]"
+                          />
+                        </button>
+                      ) : (
+                        <div
+                          className="h-8 w-8 rounded-full border border-dashed border-white/20 bg-white/[0.03] shrink-0 flex items-center justify-center text-[9px] text-slate-500"
+                          title="No player photo"
+                        >
+                          —
+                        </div>
+                      )}
+                      <span className="text-slate-200">{t.playerName}</span>
+                    </div>
+                  </td>
                   <td className="py-3 px-4 font-mono-tabular text-[#00F0FF]">
                     {t.efootballUserId || '—'}
                   </td>
@@ -308,6 +494,16 @@ export function AdminTeamsTab({ snapshot, busy, runAction }: AdminTeamsTabProps)
                     >
                       {t.status}
                     </span>
+                  </td>
+                  <td className="py-3 px-4 text-right whitespace-nowrap">
+                    <button
+                      type="button"
+                      onClick={() => openEditTeam(t)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#00F0FF]/15 border border-[#00F0FF]/35 px-2.5 py-1 text-[11px] font-semibold text-[#00F0FF] hover:bg-[#00F0FF]/25 cursor-pointer"
+                    >
+                      <Pencil className="h-3 w-3" aria-hidden="true" />
+                      Edit
+                    </button>
                   </td>
                 </tr>
               ))}

@@ -39,6 +39,19 @@ export interface RegisterTeamPayload {
   clubColor?: string;
 }
 
+export interface UpdateTeamPayload {
+  teamId: string;
+  clubName?: string;
+  playerName?: string;
+  mobileNumber?: string;
+  paymentType?: PaymentType | string;
+  paymentRef?: string;
+  clubColor?: string;
+  clubPhotoUrl?: string;
+  playerPhotoUrl?: string;
+  teamStatus?: 'ACTIVE' | 'INACTIVE' | string;
+}
+
 export interface SaveAccountPayload {
   accountId: string;
   role: 'ADMIN' | 'TEAM';
@@ -145,6 +158,7 @@ export interface TournamentRepository {
   registerPublicTeam(payload: RegisterTeamPayload): Promise<{ teamId: string; accountId: string }>;
   listPortalAccounts(): Promise<PortalUserRow[]>;
   adminRegisterTeam(payload: RegisterTeamPayload): Promise<{ teamId: string; accountId: string }>;
+  adminUpdateTeam(payload: UpdateTeamPayload): Promise<void>;
   savePortalAccount(payload: SaveAccountPayload): Promise<void>;
   deletePortalAccount(accountId: string): Promise<void>;
   submitScore(matchId: string, homeScore: number, awayScore: number): Promise<void>;
@@ -217,6 +231,10 @@ const expressCloudSqlRepository: TournamentRepository = {
 
   async adminRegisterTeam(): Promise<{ teamId: string; accountId: string }> {
     throw new Error('Admin team UID registration requires Supabase backend (migration 005).');
+  },
+
+  async adminUpdateTeam(): Promise<void> {
+    throw new Error('Admin team photo editing requires Supabase backend (migration 010).');
   },
 
   async savePortalAccount(): Promise<void> {

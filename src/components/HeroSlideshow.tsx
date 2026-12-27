@@ -13,6 +13,7 @@ import {
 import { ClubCrest } from './ClubCrest';
 import { usePhotoZoom } from './PhotoZoom';
 import { getLeagueProgress, getRegistrationStatus } from '../lib/registration';
+import { computeGroupStandings } from '../lib/tournamentMath';
 import type { Team, TournamentSnapshot } from '../types/tournament';
 
 interface HeroSlideshowProps {
@@ -99,6 +100,16 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
   const countdown = useCountdown(regStatus.targetIso);
   const progress = getLeagueProgress(snapshot);
   const isLeagueOnly = snapshot.settings.championMode === 'LEAGUE_ONLY';
+  const isGroupMode = snapshot.settings.championMode === 'GROUP_KNOCKOUT';
+  const groupCount = snapshot.settings.groupCount ?? 2;
+  const advancePerGroup = snapshot.settings.advancePerGroup ?? 2;
+  const groupTables = useMemo(
+    () =>
+      isGroupMode
+        ? computeGroupStandings(snapshot.teams, snapshot.matches, groupCount)
+        : [],
+    [isGroupMode, snapshot.teams, snapshot.matches, groupCount],
+  );
   const pad = (n: number) => String(n).padStart(2, '0');
 
   const leader = snapshot.standings[0] ?? null;
@@ -226,7 +237,10 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
   }
 
   const slideLabels = [
-    ...BASE_SLIDE_LABELS,
+    BASE_SLIDE_LABELS[0],
+    BASE_SLIDE_LABELS[1],
+    isGroupMode ? 'Group Leaders' : BASE_SLIDE_LABELS[2],
+    BASE_SLIDE_LABELS[3],
     champSlide?.isCurrent ? 'Current Champion' : 'Previous Champion',
   ];
 
@@ -367,7 +381,7 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
                   onClick={() => onNavigate('standings')}
                   className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/[0.04] px-5 py-2.5 text-sm font-semibold text-slate-100 hover:border-[#00F0FF]/50 hover:text-[#00F0FF] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Points Table
+                  {isGroupMode ? 'Group Tables' : 'Points Table'}
                 </button>
                 <button
                   onClick={() => onNavigate('rules')}
@@ -548,10 +562,102 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
           </div>
         )}
 
-        {/* Slide 2: Running Tournament Leader Photo & Details */}
+        {/* Slide 2: World Cup Group Leaders or Running Tournament Leader */}
         {activeIndex === 2 && (
           <div key="slide-2" className="ef-slide-in-ltr grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-            {leader && hasPlayedAny ? (
+            {isGroupMode && groupTables.some((g) => g.standings.length > 0) ? (
+              <div className="lg:col-span-12 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#00F0FF]">
+                      <Trophy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>World Cup Group Stage Leaders</span>
+                      <span aria-hidden="true" className="text-slate-500">·</span>
+                      <span className="text-[#F5B700]">Top {advancePerGroup} Advance</span>
+                    </div>
+                    <h2 className="font-display font-bold text-3xl sm:text-4xl text-white">
+                      {hasPlayedAny ? 'Current Group #1s' : 'Group Stage Ready'}
+                    </h2>
+                  </div>
+                  <button
+                    onClick={() => onNavigate('standings')}
+                    className="inline-flex items-center gap-2 rounded-lg bg-[#00F0FF] px-5 py-2.5 text-sm font-semibold text-[#050811] hover:bg-[#4DF5FF] transition-colors cursor-pointer"
+                  >
+                    View Group Tables
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <div
+                  className={`grid grid-cols-1 sm:grid-cols-2 ${
+                    groupTables.length >= 4 ? 'lg:grid-cols-4' : ''
+                  } gap-3.5`}
+                >
+                  {groupTables.map((group) => {
+                    const top = group.standings[0];
+                    if (!top) return null;
+                    return (
+                      <div
+                        key={group.groupName}
+                        className="glass-panel rounded-xl border border-[#00F0FF]/30 p-4 flex items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="relative shrink-0">
+                            {top.team.playerPhotoUrl ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openZoom(
+                                    top.team.playerPhotoUrl,
+                                    `Group ${group.groupName} Leader · ${top.team.playerName} (${top.team.clubName})`,
+                                  )
+                                }
+                                className="block h-12 w-12 rounded-xl overflow-hidden border border-[#00F0FF]/55 bg-[#050811] cursor-pointer"
+                                title={`View ${top.team.playerName}`}
+                              >
+                                <img
+                                  src={top.team.playerPhotoUrl}
+                                  alt={top.team.playerName}
+                                  referrerPolicy="no-referrer"
+                                  className="h-full w-full object-cover object-[50%_20%]"
+                                />
+                              </button>
+                            ) : (
+                              <ClubCrest team={top.team} size="sm" />
+                            )}
+                            {top.team.playerPhotoUrl && top.team.clubPhotoUrl && (
+                              <img
+                                src={top.team.clubPhotoUrl}
+                                alt={`${top.team.clubName} logo`}
+                                referrerPolicy="no-referrer"
+                                className="absolute -bottom-1 -right-1 h-4 w-4 rounded object-cover border border-[#050811] bg-[#050811] pointer-events-none"
+                              />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-[11px] font-mono-tabular text-[#00F0FF]">
+                              Group {group.groupName}
+                            </p>
+                            <p className="text-sm font-bold text-white truncate">
+                              {top.team.clubName}
+                            </p>
+                            <p className="text-[11px] text-slate-300 truncate">
+                              {top.team.playerName}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="text-right font-mono-tabular shrink-0">
+                          <p className="text-lg font-bold text-[#F5B700]">{top.pts}</p>
+                          <p className="text-[10px] text-slate-400">
+                            PTS · {top.gd >= 0 ? `+${top.gd}` : top.gd}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : leader && hasPlayedAny ? (
               <>
                 <div className="lg:col-span-7 space-y-5">
                   <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#00F0FF]">
@@ -640,7 +746,7 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
                           src={leader.team.playerPhotoUrl}
                           alt={leader.team.playerName}
                           referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover object-top hover:scale-105 transition-transform"
+                          className="h-full w-full object-cover object-[50%_20%] hover:scale-105 transition-transform"
                         />
                       </button>
                     ) : (
@@ -673,21 +779,21 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
               <div className="lg:col-span-12 space-y-4 max-w-2xl">
                 <div className="flex items-center gap-2 text-xs font-medium text-[#00F0FF]">
                   <Trophy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>Running Tournament Leader</span>
+                  <span>{isGroupMode ? 'World Cup Group Stage' : 'Running Tournament Leader'}</span>
                 </div>
                 <h2 className="font-display font-bold text-3xl sm:text-5xl text-white">
-                  Race for #1 Starts on Matchday 1
+                  {isGroupMode ? 'Group Stage Ready for Kickoff' : 'Race for #1 Starts on Matchday 1'}
                 </h2>
                 <p className="text-slate-300 text-sm sm:text-base">
-                  {snapshot.kpis.totalTeams} clubs are registered for {snapshot.settings.seasonLabel}.
-                  As soon as the first result is recorded, the #1 leader portrait and stats will be
-                  spotlighted right here.
+                  {isGroupMode
+                    ? `${snapshot.kpis.totalTeams} clubs are competing across ${groupCount} groups for ${snapshot.settings.seasonLabel}. Group leaders will appear here once clubs are drawn into groups.`
+                    : `${snapshot.kpis.totalTeams} clubs are registered for ${snapshot.settings.seasonLabel}. As soon as the first result is recorded, the #1 leader portrait and stats will be spotlighted right here.`}
                 </p>
                 <button
                   onClick={() => onNavigate('standings')}
                   className="inline-flex items-center gap-2 rounded-lg bg-[#00F0FF] px-5 py-2.5 text-sm font-semibold text-[#050811] hover:bg-[#4DF5FF] transition-colors cursor-pointer"
                 >
-                  Open Points Table
+                  {isGroupMode ? 'Open Group Tables' : 'Open Points Table'}
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
@@ -761,7 +867,7 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
                           src={topScorerRow.team.playerPhotoUrl}
                           alt={topScorerRow.team.playerName}
                           referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover object-top hover:scale-105 transition-transform"
+                          className="h-full w-full object-cover object-[50%_20%] hover:scale-105 transition-transform"
                         />
                       </button>
                     ) : (

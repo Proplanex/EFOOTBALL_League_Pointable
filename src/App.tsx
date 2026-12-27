@@ -187,7 +187,10 @@ export default function App() {
 
   const primaryNav: Array<{ id: NavTab; label: string }> = [
     { id: 'home', label: 'Home' },
-    { id: 'standings', label: 'Points Table' },
+    {
+      id: 'standings',
+      label: snapshot?.settings.championMode === 'GROUP_KNOCKOUT' ? 'Group Tables' : 'Points Table',
+    },
     ...(!isLeagueOnly ? [{ id: 'knockout' as NavTab, label: 'Knockout' }] : []),
     { id: 'matches', label: 'Matches' },
     { id: 'rules', label: 'Rules' },

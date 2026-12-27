@@ -68,18 +68,48 @@ export function MatchCard({ match, teamsById, compact = false }: MatchCardProps)
       <div className={`grid grid-cols-[1fr_auto_1fr] items-center gap-3 ${compact ? 'mt-3.5' : 'mt-4'}`}>
         {/* Home Team */}
         <div className="flex items-center gap-2.5 min-w-0">
-          <button
-            type="button"
-            onClick={() =>
-              home.clubPhotoUrl && openZoom(home.clubPhotoUrl, `${home.clubName} Crest`)
-            }
-            className={`shrink-0 ${home.clubPhotoUrl ? 'cursor-pointer' : 'cursor-default'}`}
-          >
-            <ClubCrest team={home} size={compact ? 'sm' : 'md'} />
-          </button>
+          <div className="relative shrink-0">
+            {home.playerPhotoUrl ? (
+              <button
+                type="button"
+                onClick={() =>
+                  openZoom(home.playerPhotoUrl, `${home.playerName} (${home.clubName})`)
+                }
+                className={`block overflow-hidden border border-[#00F0FF]/45 bg-[#050811] cursor-pointer ${
+                  compact ? 'h-9 w-9 rounded-lg' : 'h-11 w-11 rounded-xl'
+                }`}
+                title={`View ${home.playerName}`}
+              >
+                <img
+                  src={home.playerPhotoUrl}
+                  alt={home.playerName}
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover object-[50%_20%]"
+                />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() =>
+                  home.clubPhotoUrl && openZoom(home.clubPhotoUrl, `${home.clubName} Crest`)
+                }
+                className={`block ${home.clubPhotoUrl ? 'cursor-pointer' : 'cursor-default'}`}
+              >
+                <ClubCrest team={home} size={compact ? 'sm' : 'md'} />
+              </button>
+            )}
+            {home.playerPhotoUrl && home.clubPhotoUrl && (
+              <img
+                src={home.clubPhotoUrl}
+                alt={`${home.clubName} logo`}
+                referrerPolicy="no-referrer"
+                className="absolute -bottom-1 -right-1 h-4 w-4 rounded object-cover border border-[#050811] bg-[#050811] pointer-events-none"
+              />
+            )}
+          </div>
           <div className="min-w-0">
             <p className="font-semibold text-slate-100 text-sm truncate">{home.clubName}</p>
-            <p className="text-xs text-slate-400 truncate">{home.playerName}</p>
+            <p className="text-xs text-slate-300 truncate">{home.playerName}</p>
           </div>
         </div>
 
@@ -106,17 +136,47 @@ export function MatchCard({ match, teamsById, compact = false }: MatchCardProps)
         <div className="flex items-center justify-end gap-2.5 min-w-0 text-right">
           <div className="min-w-0">
             <p className="font-semibold text-slate-100 text-sm truncate">{away.clubName}</p>
-            <p className="text-xs text-slate-400 truncate">{away.playerName}</p>
+            <p className="text-xs text-slate-300 truncate">{away.playerName}</p>
           </div>
-          <button
-            type="button"
-            onClick={() =>
-              away.clubPhotoUrl && openZoom(away.clubPhotoUrl, `${away.clubName} Crest`)
-            }
-            className={`shrink-0 ${away.clubPhotoUrl ? 'cursor-pointer' : 'cursor-default'}`}
-          >
-            <ClubCrest team={away} size={compact ? 'sm' : 'md'} />
-          </button>
+          <div className="relative shrink-0">
+            {away.playerPhotoUrl ? (
+              <button
+                type="button"
+                onClick={() =>
+                  openZoom(away.playerPhotoUrl, `${away.playerName} (${away.clubName})`)
+                }
+                className={`block overflow-hidden border border-[#00F0FF]/45 bg-[#050811] cursor-pointer ${
+                  compact ? 'h-9 w-9 rounded-lg' : 'h-11 w-11 rounded-xl'
+                }`}
+                title={`View ${away.playerName}`}
+              >
+                <img
+                  src={away.playerPhotoUrl}
+                  alt={away.playerName}
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover object-[50%_20%]"
+                />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() =>
+                  away.clubPhotoUrl && openZoom(away.clubPhotoUrl, `${away.clubName} Crest`)
+                }
+                className={`block ${away.clubPhotoUrl ? 'cursor-pointer' : 'cursor-default'}`}
+              >
+                <ClubCrest team={away} size={compact ? 'sm' : 'md'} />
+              </button>
+            )}
+            {away.playerPhotoUrl && away.clubPhotoUrl && (
+              <img
+                src={away.clubPhotoUrl}
+                alt={`${away.clubName} logo`}
+                referrerPolicy="no-referrer"
+                className="absolute -bottom-1 -left-1 h-4 w-4 rounded object-cover border border-[#050811] bg-[#050811] pointer-events-none"
+              />
+            )}
+          </div>
         </div>
       </div>
 

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Lock, UserPlus } from 'lucide-react';
 import { apiTournamentRepository } from '../services/repository';
+import { readAndOptimizeImage } from '../lib/imageUpload';
 import { getRegistrationStatus } from '../lib/registration';
 import type { PaymentType, TournamentSnapshot } from '../types/tournament';
 
@@ -24,20 +25,18 @@ export function RegisterView({ snapshot, onRegistered, onCancel }: RegisterViewP
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleImagePick = (file: File | undefined, setter: (url: string) => void) => {
+  const handleImagePick = async (file: File | undefined, setter: (url: string) => void) => {
     if (!file) {
       setter('');
       return;
     }
-    if (file.size > 1.5 * 1024 * 1024) {
-      setError('Image size must be under 1.5MB.');
-      return;
+    try {
+      const optimized = await readAndOptimizeImage(file);
+      setError(null);
+      setter(optimized);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not read image.');
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') setter(reader.result);
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -229,7 +228,11 @@ export function RegisterView({ snapshot, onRegistered, onCancel }: RegisterViewP
             <div className="flex items-center gap-3">
               <div className="h-14 w-14 rounded-xl border border-[#00F0FF]/40 bg-[#050811] overflow-hidden shrink-0 flex items-center justify-center text-[10px] text-slate-500">
                 {playerPreview ? (
-                  <img src={playerPreview} alt="Player preview" className="h-full w-full object-cover" />
+                  <img
+                    src={playerPreview}
+                    alt="Player preview"
+                    className="h-full w-full object-cover object-[50%_20%]"
+                  />
                 ) : (
                   'Photo'
                 )}
@@ -237,7 +240,7 @@ export function RegisterView({ snapshot, onRegistered, onCancel }: RegisterViewP
               <input
                 type="file"
                 accept="image/*"
-                onChange={(e) => handleImagePick(e.target.files?.[0], setPlayerPreview)}
+                onChange={(e) => void handleImagePick(e.target.files?.[0], setPlayerPreview)}
                 className="text-xs text-slate-300 file:mr-3 file:rounded-md file:border-0 file:bg-white/10 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-white/20"
               />
             </div>
@@ -256,7 +259,7 @@ export function RegisterView({ snapshot, onRegistered, onCancel }: RegisterViewP
               <input
                 type="file"
                 accept="image/*"
-                onChange={(e) => handleImagePick(e.target.files?.[0], setClubPreview)}
+                onChange={(e) => void handleImagePick(e.target.files?.[0], setClubPreview)}
                 className="text-xs text-slate-300 file:mr-3 file:rounded-md file:border-0 file:bg-white/10 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-white/20"
               />
             </div>

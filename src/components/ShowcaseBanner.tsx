@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Crown, Flame, Swords, Trophy, X } from 'lucide-react';
 import { ClubCrest } from './ClubCrest';
 import { usePhotoZoom } from './PhotoZoom';
+import { computeGroupStandings } from '../lib/tournamentMath';
 import type { MatchRecord, Team, TournamentSnapshot } from '../types/tournament';
 
 interface ShowcaseBannerProps {
@@ -43,13 +44,27 @@ export function ShowcaseBanner({ snapshot, teamsById }: ShowcaseBannerProps) {
   const [dismissedPopup, setDismissedPopup] = useState(false);
 
   const isLeagueOnly = snapshot.settings.championMode === 'LEAGUE_ONLY';
-  const sf1 = !isLeagueOnly ? snapshot.matches.find((m) => m.matchId === 'SF-1') : undefined;
-  const sf2 = !isLeagueOnly ? snapshot.matches.find((m) => m.matchId === 'SF-2') : undefined;
+  const isGroupMode = snapshot.settings.championMode === 'GROUP_KNOCKOUT';
+  const groupCount = snapshot.settings.groupCount ?? 2;
+  const advancePerGroup = snapshot.settings.advancePerGroup ?? 2;
+  const r16Matches = !isLeagueOnly
+    ? snapshot.matches.filter((m) => m.stage === 'ROUND_OF_16')
+    : [];
+  const qfMatches = !isLeagueOnly
+    ? snapshot.matches.filter((m) => m.stage === 'QUARTER_FINAL')
+    : [];
+  const sf1 = !isLeagueOnly ? snapshot.matches.find((m) => m.matchId === 'SF-1' || m.stage === 'SEMI_FINAL') : undefined;
+  const sf2 = !isLeagueOnly
+    ? snapshot.matches.find((m) => m.matchId === 'SF-2' || (m.stage === 'SEMI_FINAL' && m.matchId !== sf1?.matchId))
+    : undefined;
   const finalMatch = !isLeagueOnly
     ? snapshot.matches.find((m) => m.stage === 'FINAL' || m.matchId === snapshot.settings.finalMatchId)
     : undefined;
   const leader = snapshot.standings[0] ?? null;
   const latestArchived = snapshot.hallOfFame[0] ?? null;
+  const groupTables = isGroupMode
+    ? computeGroupStandings(snapshot.teams, snapshot.matches, groupCount)
+    : [];
 
   const finalDone = isMatchDone(finalMatch);
   const semisDone = isMatchDone(sf1) && isMatchDone(sf2);
@@ -413,8 +428,172 @@ export function ShowcaseBanner({ snapshot, teamsById }: ShowcaseBannerProps) {
     );
   }
 
-  // STAGE 1: Current League Leader Banner (only shown once the active season has started playing)
-  if (!leader || !hasCurrentSeasonProgress) return null;
+  // STAGE 2B: World Cup Quarter-Finals or Round of 16 Card
+  if (isGroupMode && (qfMatches.length > 0 || r16Matches.length > 0)) {
+    const activeRoundLabel = qfMatches.length > 0 ? 'Quarter-Finals' : 'Round of 16';
+    const roundMatches = (qfMatches.length > 0 ? qfMatches : r16Matches).slice(0, 4);
+    return (
+      <section className="glass-panel rounded-2xl border border-[#00F0FF]/35 p-5 sm:p-6 space-y-4">
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-semibold text-[#00F0FF] flex items-center gap-1.5">
+            <Swords className="h-4 w-4" aria-hidden="true" />
+            World Cup Knockout · {activeRoundLabel}
+          </span>
+          <span className="text-slate-400 font-mono-tabular">
+            {roundMatches.filter((m) => m.matchStatus === 'Completed').length}/{roundMatches.length} played
+          </span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          {roundMatches.map((m) => {
+            const home = teamsById.get(m.homeTeamId);
+            const away = teamsById.get(m.awayTeamId);
+            if (!home || !away) return null;
+            const done = isMatchDone(m);
+            return (
+              <div
+                key={m.matchId}
+                className="rounded-xl bg-[#050811]/70 border border-[#00F0FF]/25 p-3.5 flex items-center justify-between gap-2"
+              >
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  {home.playerPhotoUrl ? (
+                    <button
+                      type="button"
+                      onClick={() => openZoom(home.playerPhotoUrl, `${home.playerName} (${home.clubName})`)}
+                      className="h-9 w-9 rounded-lg overflow-hidden border border-[#00F0FF]/45 bg-[#050811] shrink-0 cursor-pointer"
+                    >
+                      <img
+                        src={home.playerPhotoUrl}
+                        alt={home.playerName}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover object-[50%_20%]"
+                      />
+                    </button>
+                  ) : (
+                    <ClubCrest team={home} size="sm" />
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-semibold text-white truncate">{home.clubName}</p>
+                    <p className="text-[11px] text-slate-400 truncate">{home.playerName}</p>
+                  </div>
+                </div>
+                <span className="font-mono-tabular text-xs font-bold text-[#F5B700] px-2 shrink-0">
+                  {done ? `${m.homeScore}–${m.awayScore}` : m.matchStatus === 'Live' ? 'LIVE' : 'VS'}
+                </span>
+                <div className="flex items-center justify-end gap-2 min-w-0 flex-1 text-right">
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-semibold text-white truncate">{away.clubName}</p>
+                    <p className="text-[11px] text-slate-400 truncate">{away.playerName}</p>
+                  </div>
+                  {away.playerPhotoUrl ? (
+                    <button
+                      type="button"
+                      onClick={() => openZoom(away.playerPhotoUrl, `${away.playerName} (${away.clubName})`)}
+                      className="h-9 w-9 rounded-lg overflow-hidden border border-[#00F0FF]/45 bg-[#050811] shrink-0 cursor-pointer"
+                    >
+                      <img
+                        src={away.playerPhotoUrl}
+                        alt={away.playerName}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover object-[50%_20%]"
+                      />
+                    </button>
+                  ) : (
+                    <ClubCrest team={away} size="sm" />
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    );
+  }
+
+  // STAGE 1: Current Group Stage Leaders (World Cup) or League Leader Banner
+  if (!hasCurrentSeasonProgress) return null;
+
+  if (isGroupMode && groupTables.some((g) => g.standings.length > 0)) {
+    return (
+      <section className="glass-panel rounded-2xl border border-[#00F0FF]/35 p-5 sm:p-6 space-y-4 shadow-[0_0_28px_-14px_rgba(0,240,255,0.35)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-semibold text-[#00F0FF] flex items-center gap-1.5">
+            <Trophy className="h-4 w-4 shrink-0" aria-hidden="true" />
+            World Cup Group Stage Leaders
+          </span>
+          <span className="font-mono-tabular text-slate-400">
+            Top {advancePerGroup} per group advance
+          </span>
+        </div>
+
+        <div
+          className={`grid grid-cols-1 sm:grid-cols-2 ${
+            groupTables.length >= 4 ? 'xl:grid-cols-4' : ''
+          } gap-3`}
+        >
+          {groupTables.map((group) => {
+            const top = group.standings[0];
+            if (!top) return null;
+            return (
+              <div
+                key={group.groupName}
+                className="rounded-xl bg-[#050811]/75 border border-white/10 p-3.5 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="relative shrink-0">
+                    {top.team.playerPhotoUrl ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openZoom(
+                            top.team.playerPhotoUrl,
+                            `Group ${group.groupName} #1 · ${top.team.playerName} (${top.team.clubName})`,
+                          )
+                        }
+                        className="block h-11 w-11 rounded-xl overflow-hidden border border-[#00F0FF]/55 bg-[#050811] cursor-pointer"
+                        title={`View ${top.team.playerName}`}
+                      >
+                        <img
+                          src={top.team.playerPhotoUrl}
+                          alt={top.team.playerName}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover object-[50%_20%]"
+                        />
+                      </button>
+                    ) : (
+                      <ClubCrest team={top.team} size="sm" />
+                    )}
+                    {top.team.playerPhotoUrl && top.team.clubPhotoUrl && (
+                      <img
+                        src={top.team.clubPhotoUrl}
+                        alt={`${top.team.clubName} logo`}
+                        referrerPolicy="no-referrer"
+                        className="absolute -bottom-1 -right-1 h-4 w-4 rounded object-cover border border-[#050811] bg-[#050811] pointer-events-none"
+                      />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-mono-tabular text-[#00F0FF]">
+                      Group {group.groupName} #1
+                    </p>
+                    <p className="text-sm font-bold text-white truncate">{top.team.clubName}</p>
+                    <p className="text-[11px] text-slate-300 truncate">{top.team.playerName}</p>
+                  </div>
+                </div>
+                <div className="text-right font-mono-tabular shrink-0">
+                  <p className="text-base font-bold text-[#F5B700]">{top.pts} PTS</p>
+                  <p className="text-[10px] text-slate-400">
+                    GD {top.gd >= 0 ? `+${top.gd}` : top.gd}
+                  </p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    );
+  }
+
+  if (!leader) return null;
 
   return (
     <section className="glass-panel rounded-2xl border border-[#00F0FF]/35 p-5 sm:p-6 flex flex-wrap items-center justify-between gap-5 shadow-[0_0_28px_-14px_rgba(0,240,255,0.35)]">
@@ -450,7 +629,7 @@ export function ShowcaseBanner({ snapshot, teamsById }: ShowcaseBannerProps) {
               src={leader.team.playerPhotoUrl}
               alt={leader.team.playerName}
               referrerPolicy="no-referrer"
-              className="h-16 w-16 rounded-xl object-cover object-top border border-[#00F0FF]/50 bg-[#050811]"
+              className="h-16 w-16 rounded-xl object-cover object-[50%_20%] border border-[#00F0FF]/50 bg-[#050811]"
             />
           </button>
         )}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { KeyRound, Pencil, Plus, Trash2, Users, X } from 'lucide-react';
 import { apiTournamentRepository } from '../../services/repository';
+import { PhotoUploadSlot } from './PhotoUploadSlot';
 import type { PortalUserRow, TournamentSnapshot } from '../../types/tournament';
 
 interface AdminUsersTabProps {
@@ -32,6 +33,9 @@ export function AdminUsersTab({ snapshot, busy, runAction }: AdminUsersTabProps)
   const [editPayType, setEditPayType] = useState('Free');
   const [editPayRef, setEditPayRef] = useState('');
   const [editTeamStatus, setEditTeamStatus] = useState('ACTIVE');
+  const [editClubPhotoUrl, setEditClubPhotoUrl] = useState('');
+  const [editPlayerPhotoUrl, setEditPlayerPhotoUrl] = useState('');
+  const [editPhotoError, setEditPhotoError] = useState('');
 
   const fetchAccounts = useCallback(async () => {
     setLoadingList(true);
@@ -62,6 +66,9 @@ export function AdminUsersTab({ snapshot, busy, runAction }: AdminUsersTabProps)
     setEditPayType(row.paymentType || 'Free');
     setEditPayRef(row.paymentRef || '');
     setEditTeamStatus(row.status || 'ACTIVE');
+    setEditClubPhotoUrl(row.clubPhotoUrl ?? '');
+    setEditPlayerPhotoUrl(row.playerPhotoUrl ?? '');
+    setEditPhotoError('');
   };
 
   return (
@@ -275,11 +282,41 @@ export function AdminUsersTab({ snapshot, busy, runAction }: AdminUsersTabProps)
               </>
             )}
           </div>
+          {editRole === 'TEAM' && (
+            <div className="space-y-3 pt-2 border-t border-white/[0.08]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <PhotoUploadSlot
+                  label="Player Photo"
+                  accent="cyan"
+                  value={editPlayerPhotoUrl}
+                  onChange={setEditPlayerPhotoUrl}
+                  onError={setEditPhotoError}
+                  portrait
+                />
+                <PhotoUploadSlot
+                  label="Club Logo"
+                  accent="gold"
+                  value={editClubPhotoUrl}
+                  onChange={setEditClubPhotoUrl}
+                  onError={setEditPhotoError}
+                />
+              </div>
+              {editPhotoError && (
+                <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                  {editPhotoError}
+                </div>
+              )}
+            </div>
+          )}
           <div className="flex items-center gap-3">
             <button
               disabled={busy}
               onClick={() =>
                 void runAction(async () => {
+                  const clubPhotoChanged =
+                    editRole === 'TEAM' && editClubPhotoUrl !== (editing.clubPhotoUrl ?? '');
+                  const playerPhotoChanged =
+                    editRole === 'TEAM' && editPlayerPhotoUrl !== (editing.playerPhotoUrl ?? '');
                   await apiTournamentRepository.savePortalAccount({
                     accountId: editing.accountId,
                     role: editRole,
@@ -292,8 +329,11 @@ export function AdminUsersTab({ snapshot, busy, runAction }: AdminUsersTabProps)
                     paymentType: editRole === 'TEAM' ? editPayType : undefined,
                     paymentRef: editRole === 'TEAM' ? editPayRef : undefined,
                     teamStatus: editRole === 'TEAM' ? editTeamStatus : undefined,
+                    clubPhotoUrl: clubPhotoChanged ? editClubPhotoUrl : undefined,
+                    playerPhotoUrl: playerPhotoChanged ? editPlayerPhotoUrl : undefined,
                   });
                   setEditing(null);
+                  setEditPhotoError('');
                   await fetchAccounts();
                   return `Updated ${editing.accountId}.`;
                 })
@@ -380,7 +420,24 @@ export function AdminUsersTab({ snapshot, busy, runAction }: AdminUsersTabProps)
                     <td className="py-3 px-4 text-slate-200">
                       {row.teamId ? `${row.teamId} · ${row.clubName}` : 'All Clubs'}
                     </td>
-                    <td className="py-3 px-4 text-slate-300">{row.playerName || '—'}</td>
+                    <td className="py-3 px-4">
+                      <div className="flex items-center gap-2">
+                        {row.role === 'TEAM' && (
+                          row.playerPhotoUrl ? (
+                            <img
+                              src={row.playerPhotoUrl}
+                              alt={row.playerName}
+                              className="h-7 w-7 rounded-full object-cover object-[50%_20%] border border-[#00F0FF]/40 shrink-0"
+                            />
+                          ) : (
+                            <div className="h-7 w-7 rounded-full border border-dashed border-white/20 bg-white/[0.03] shrink-0 flex items-center justify-center text-[9px] text-slate-500">
+                              —
+                            </div>
+                          )
+                        )}
+                        <span className="text-slate-300">{row.playerName || '—'}</span>
+                      </div>
+                    </td>
                     <td className="py-3 px-4 font-mono-tabular text-slate-400">
                       {row.mobileNumber || '—'}
                     </td>
