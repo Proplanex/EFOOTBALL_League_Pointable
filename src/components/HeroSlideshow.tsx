@@ -319,9 +319,7 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
           >
             <div className="lg:col-span-8 space-y-5">
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-medium text-[#00F0FF] tracking-wide">
-                <span>E-Football National League</span>
-                <span aria-hidden="true" className="text-slate-500">·</span>
-                <span className="text-slate-300">{snapshot.settings.seasonLabel}</span>
+                <span>{snapshot.settings.tournamentName || 'eFootball Hub'}</span>
                 <span aria-hidden="true" className="text-slate-500">·</span>
                 <span className="text-[#F5B700]">
                   {isLeagueOnly
@@ -333,15 +331,19 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
               </div>
 
               <h1 className="font-display font-bold text-4xl sm:text-5xl lg:text-6xl leading-[1.03] tracking-tight text-white max-w-2xl">
-                {snapshot.settings.tournamentName}
+                {snapshot.settings.seasonLabel}
               </h1>
 
               <p className="text-slate-300 text-sm sm:text-base max-w-xl leading-relaxed">
-                Every club meets every opponent across Master League fixtures with live standings
-                and instant score updates.
-                <span className="block mt-1.5 text-[#F5B700]/95 font-medium">
-                  {snapshot.settings.giftNote}
-                </span>
+                {snapshot.settings.heroDescription?.trim() ||
+                  (snapshot.settings.championMode === 'GROUP_KNOCKOUT'
+                    ? 'Compete through the World Cup Group Stage and Knockout rounds with live standings and instant score updates.'
+                    : 'Every club meets every opponent across Master League fixtures with live standings and instant score updates.')}
+                {snapshot.settings.giftNote?.trim() && (
+                  <span className="block mt-1.5 text-[#F5B700]/95 font-medium">
+                    {snapshot.settings.giftNote}
+                  </span>
+                )}
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -412,7 +414,9 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
                           ? 'Registration window has ended'
                           : snapshot.settings.tournamentStatus === 'COMPLETED'
                             ? 'Tournament completed'
-                            : 'League stage in progress'}
+                            : snapshot.settings.championMode === 'GROUP_KNOCKOUT'
+                              ? 'World Cup stage in progress'
+                              : 'League stage in progress'}
                     </p>
                   </div>
                 )}

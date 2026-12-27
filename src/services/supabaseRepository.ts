@@ -154,6 +154,7 @@ const DEFAULT_SETTINGS = {
   regEnd: null as string | null,
   groupCount: 2,
   advancePerGroup: 2,
+  heroDescription: '',
 };
 
 export const supabaseTournamentRepository: TournamentRepository = {
@@ -239,6 +240,7 @@ export const supabaseTournamentRepository: TournamentRepository = {
           regEnd: s.reg_end ? String(s.reg_end) : null,
           groupCount: s.group_count === 4 || s.group_count === 8 ? Number(s.group_count) : 2,
           advancePerGroup: s.advance_per_group === 1 ? 1 : 2,
+          heroDescription: typeof s.hero_description === 'string' ? s.hero_description : '',
         }
       : DEFAULT_SETTINGS;
 
@@ -949,10 +951,12 @@ export const supabaseTournamentRepository: TournamentRepository = {
         p_reg_end: payload.regEnd ?? null,
         p_group_count: payload.groupCount ?? null,
         p_advance_per_group: payload.advancePerGroup ?? null,
+        p_hero_description: payload.heroDescription ?? null,
       });
       if (!error) return;
-      if (error.code === 'PGRST202' && payload.championMode !== 'GROUP_KNOCKOUT') {
-        const legacy = await client.rpc('rpc_admin_update_settings', {
+      if (error.code === 'PGRST202') {
+        // Fallback to migration 008 signature if migration 009 is not yet executed
+        const v8 = await client.rpc('rpc_admin_update_settings', {
           p_token: inMemoryPortalToken,
           p_tournament_name: payload.tournamentName ?? null,
           p_season_label: payload.seasonLabel ?? null,
@@ -966,8 +970,35 @@ export const supabaseTournamentRepository: TournamentRepository = {
           p_reg_season_title: payload.regSeasonTitle ?? null,
           p_reg_start: payload.regStart ?? null,
           p_reg_end: payload.regEnd ?? null,
+          p_group_count: payload.groupCount ?? null,
+          p_advance_per_group: payload.advancePerGroup ?? null,
         });
-        if (!legacy.error) return;
+        if (!v8.error) {
+          if (payload.heroDescription !== undefined) {
+            throw new Error(
+              'Settings saved, except the Banner Subtitle requires running supabase/migrations/009_hero_description.sql in your Supabase SQL Editor.',
+            );
+          }
+          return;
+        }
+        if (payload.championMode !== 'GROUP_KNOCKOUT') {
+          const legacy = await client.rpc('rpc_admin_update_settings', {
+            p_token: inMemoryPortalToken,
+            p_tournament_name: payload.tournamentName ?? null,
+            p_season_label: payload.seasonLabel ?? null,
+            p_tournament_format: payload.championMode ?? null,
+            p_tournament_status: payload.tournamentStatus ?? null,
+            p_final_match_id: payload.finalMatchId === undefined ? null : (payload.finalMatchId ?? ''),
+            p_start_date: payload.startDate ? normalizeDhakaDate(payload.startDate) : null,
+            p_gift_note: payload.giftNote ?? null,
+            p_admin_name: payload.adminName ?? null,
+            p_reg_active: payload.regActive ?? null,
+            p_reg_season_title: payload.regSeasonTitle ?? null,
+            p_reg_start: payload.regStart ?? null,
+            p_reg_end: payload.regEnd ?? null,
+          });
+          if (!legacy.error) return;
+        }
       }
       if (error.code === 'PGRST202' && payload.championMode === 'GROUP_KNOCKOUT') {
         throw new Error(
@@ -987,6 +1018,7 @@ export const supabaseTournamentRepository: TournamentRepository = {
     if (payload.adminName !== undefined) updateData.admin_name = payload.adminName;
     if (payload.groupCount !== undefined) updateData.group_count = payload.groupCount;
     if (payload.advancePerGroup !== undefined) updateData.advance_per_group = payload.advancePerGroup;
+    if (payload.heroDescription !== undefined) updateData.hero_description = payload.heroDescription;
     if (payload.registrationOpensAt !== undefined) {
       updateData.registration_opens_at = payload.registrationOpensAt;
     }

@@ -106,6 +106,7 @@ export interface UpdateSettingsPayload {
   regEnd?: string | null;
   groupCount?: number;
   advancePerGroup?: number;
+  heroDescription?: string;
 }
 
 export interface HallOfFamePayload {

@@ -30,6 +30,7 @@ export function AdminSettingsTab({ snapshot, busy, runAction }: AdminSettingsTab
   const [startDate, setStartDate] = useState(s.startDate ?? '');
   const [adminName, setAdminName] = useState(s.adminName);
   const [giftNote, setGiftNote] = useState(s.giftNote);
+  const [heroDescription, setHeroDescription] = useState(s.heroDescription ?? '');
 
   const wcQualifiers = groupCount * advancePerGroup;
   const wcPathPreview =
@@ -181,6 +182,15 @@ export function AdminSettingsTab({ snapshot, busy, runAction }: AdminSettingsTab
               className="w-full rounded-lg bg-[#050811] border border-white/15 px-3 py-2 text-sm text-white"
             />
           </label>
+          <label className="space-y-1 sm:col-span-2 lg:col-span-3">
+            <span className="text-slate-300">Banner Description (under headline)</span>
+            <input
+              value={heroDescription}
+              onChange={(e) => setHeroDescription(e.target.value)}
+              placeholder="Every club meets every opponent across fixtures with live standings and instant score updates."
+              className="w-full rounded-lg bg-[#050811] border border-white/15 px-3 py-2 text-sm text-white placeholder:text-slate-500"
+            />
+          </label>
         </div>
         {championMode === 'GROUP_KNOCKOUT' && (
           <p className="text-xs rounded-lg bg-[#00F0FF]/[0.07] border border-[#00F0FF]/25 px-3.5 py-2.5 text-[#00F0FF]">
@@ -194,6 +204,8 @@ export function AdminSettingsTab({ snapshot, busy, runAction }: AdminSettingsTab
               const validFinalId = snapshot.matches.some((m) => m.matchId === finalMatchId.trim())
                 ? finalMatchId.trim()
                 : '';
+              const nextDesc = heroDescription.trim();
+              const prevDesc = (s.heroDescription ?? '').trim();
               await apiTournamentRepository.updateSettings({
                 tournamentName: tournamentName.trim(),
                 seasonLabel: seasonLabel.trim(),
@@ -205,6 +217,7 @@ export function AdminSettingsTab({ snapshot, busy, runAction }: AdminSettingsTab
                 startDate: startDate || null,
                 adminName: adminName.trim(),
                 giftNote,
+                heroDescription: nextDesc !== prevDesc ? nextDesc : undefined,
               });
               return 'Tournament configuration saved.';
             })
