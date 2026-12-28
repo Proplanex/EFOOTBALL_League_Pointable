@@ -170,8 +170,13 @@ export function buildRoundRobinPairs(
     awayTeamId: string;
   }> = [];
 
+  const safeMatchesPerDay =
+    Number.isFinite(matchesPerDay) && matchesPerDay >= 1
+      ? Math.floor(matchesPerDay)
+      : 1;
   const [sy, sm, sd] = normalizeDhakaDate(startDate).split('-').map(Number);
-  const baseUtc = new Date(Date.UTC(sy, sm - 1, sd, 6, 0, 0));
+  const rawBaseUtc = new Date(Date.UTC(sy, sm - 1, sd, 6, 0, 0));
+  const baseUtc = Number.isFinite(rawBaseUtc.getTime()) ? rawBaseUtc : new Date();
   let matchCounter = 0;
 
   for (let leg = 0; leg < legs; leg++) {
@@ -185,8 +190,8 @@ export function buildRoundRobinPairs(
         const flip = leg % 2 === 1;
         const homeTeamId = flip ? b : a;
         const awayTeamId = flip ? a : b;
-        const dayOffset = Math.floor(matchCounter / matchesPerDay);
-        const slotIdx = matchCounter % matchesPerDay;
+        const dayOffset = Math.floor(matchCounter / safeMatchesPerDay);
+        const slotIdx = matchCounter % safeMatchesPerDay;
         const matchDate = getDhakaDateString(baseUtc, dayOffset);
         fixtures.push({
           roundNumber,
@@ -267,13 +272,18 @@ export function buildGroupStageFixtures(
     }
   }
 
+  const safeMatchesPerDay =
+    Number.isFinite(matchesPerDay) && matchesPerDay >= 1
+      ? Math.floor(matchesPerDay)
+      : 1;
   const slots = ['19:30', '20:15', '21:00', '21:45', '22:30', '23:15'];
   const [sy, sm, sd] = normalizeDhakaDate(startDate).split('-').map(Number);
-  const baseUtc = new Date(Date.UTC(sy, sm - 1, sd, 6, 0, 0));
+  const rawBaseUtc = new Date(Date.UTC(sy, sm - 1, sd, 6, 0, 0));
+  const baseUtc = Number.isFinite(rawBaseUtc.getTime()) ? rawBaseUtc : new Date();
 
   return ordered.map((item, idx) => {
-    const dayOffset = Math.floor(idx / Math.max(1, matchesPerDay));
-    const slotIdx = idx % Math.max(1, matchesPerDay);
+    const dayOffset = Math.floor(idx / safeMatchesPerDay);
+    const slotIdx = idx % safeMatchesPerDay;
     return {
       stage: 'GROUP' as const,
       groupName: item.groupName,

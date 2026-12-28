@@ -324,7 +324,18 @@ export function MatchesView({
           {/* Fixture Matrix grouped by Date */}
           {groupedByDate.length === 0 ? (
             <div className="glass-panel rounded-xl border border-white/[0.08] p-12 text-center space-y-3">
-              <p className="text-slate-300 font-medium">No fixtures match your current filters.</p>
+              <p className="text-slate-300 font-medium">
+                {statusFilter === 'Live'
+                  ? 'No Live matches right now in this schedule.'
+                  : 'No fixtures match your current filters.'}
+              </p>
+              {statusFilter === 'Live' && (
+                <p className="text-xs text-slate-400 max-w-md mx-auto">
+                  {snapshot.kpis.liveCount > 0 && !isLeagueOnly
+                    ? 'There are Live matches in the Knockout Bracket tab.'
+                    : `Matches scheduled for today (${snapshot.dhakaToday}, Asia/Dhaka) switch to Live automatically. Future matches stay Upcoming until their date arrives or the Admin sets them to Live.`}
+                </p>
+              )}
               <button
                 onClick={() => {
                   setSearch('');

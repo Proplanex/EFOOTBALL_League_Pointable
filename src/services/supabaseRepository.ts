@@ -43,6 +43,7 @@ let inMemoryPortalToken: string | null = null;
 let inMemoryPortalSession: PortalSessionInfo | null = null;
 let unloadBound = false;
 let singletonClient: SupabaseClient | null = null;
+let lastAutoPromoteAttemptMs = 0;
 
 function bindUnloadCleanup(): void {
   if (unloadBound || typeof window === 'undefined') return;
@@ -220,6 +221,28 @@ export const supabaseTournamentRepository: TournamentRepository = {
       updatedAt: m.updated_at ? String(m.updated_at) : new Date().toISOString(),
     }));
 
+    const dhakaToday = getDhakaDateString(new Date(), 0);
+    const hasUpcomingToday = matches.some(
+      (m) => m.matchDate === dhakaToday && m.matchStatus === 'Upcoming',
+    );
+    if (hasUpcomingToday && Date.now() - lastAutoPromoteAttemptMs > 15_000) {
+      try {
+        const promoted = await autoPromoteTodaysMatches(client);
+        if (promoted > 0) {
+          lastAutoPromoteAttemptMs = 0;
+          for (const m of matches) {
+            if (m.matchDate === dhakaToday && m.matchStatus === 'Upcoming') {
+              m.matchStatus = 'Live';
+            }
+          }
+        } else {
+          lastAutoPromoteAttemptMs = Date.now();
+        }
+      } catch {
+        lastAutoPromoteAttemptMs = Date.now();
+      }
+    }
+
     const s = settingsRes.data as Record<string, unknown> | null;
     const settings = s
       ? {
@@ -281,7 +304,7 @@ export const supabaseTournamentRepository: TournamentRepository = {
     const liveCount = matches.filter((m) => m.matchStatus === 'Live').length;
 
     return {
-      dhakaToday: getDhakaDateString(new Date(), 0),
+      dhakaToday,
       dhakaTomorrow: getDhakaDateString(new Date(), 1),
       dhakaYesterday: getDhakaDateString(new Date(), -1),
       settings,

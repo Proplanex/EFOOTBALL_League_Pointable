@@ -80,14 +80,24 @@ export function AdminFixturesTab({
   const [matchesPerDay, setMatchesPerDay] = useState(4);
   const [replaceLeague, setReplaceLeague] = useState(false);
 
+  const safeMatchesPerDay =
+    Number.isFinite(matchesPerDay) && matchesPerDay >= 1
+      ? Math.floor(matchesPerDay)
+      : 1;
   const activeTeamsCount = snapshot.teams.filter((t) => t.status === 'ACTIVE').length;
   const previewFixtureCount = useMemo(() => {
     if (isGroupMode) {
-      return buildGroupStageFixtures(snapshot.teams, groupCount, legs, startDate, matchesPerDay).length;
+      return buildGroupStageFixtures(
+        snapshot.teams,
+        groupCount,
+        legs,
+        startDate,
+        safeMatchesPerDay,
+      ).length;
     }
     if (activeTeamsCount < 2) return 0;
     return ((activeTeamsCount * (activeTeamsCount - 1)) / 2) * legs;
-  }, [isGroupMode, snapshot.teams, groupCount, activeTeamsCount, legs, startDate, matchesPerDay]);
+  }, [isGroupMode, snapshot.teams, groupCount, activeTeamsCount, legs, startDate, safeMatchesPerDay]);
 
   // Gated knockout generator
   const [knockoutDate, setKnockoutDate] = useState(snapshot.dhakaTomorrow);
@@ -319,7 +329,14 @@ export function AdminFixturesTab({
                 min={1}
                 max={8}
                 value={matchesPerDay}
-                onChange={(e) => setMatchesPerDay(Number(e.target.value))}
+                onChange={(e) => {
+                  const parsed = Number(e.target.value);
+                  setMatchesPerDay(
+                    Number.isFinite(parsed) && parsed >= 1
+                      ? Math.min(8, Math.floor(parsed))
+                      : 1,
+                  );
+                }}
                 className="w-full rounded-lg bg-[#050811] border border-white/10 px-3 py-2 text-slate-100 font-mono-tabular"
               />
             </label>
@@ -345,8 +362,8 @@ export function AdminFixturesTab({
 
           <p className="text-xs text-slate-400 font-mono-tabular">
             {isGroupMode
-              ? `${groupCount} groups · interleaved matchdays · ${previewFixtureCount} fixtures (~${Math.max(1, Math.ceil(previewFixtureCount / Math.max(1, matchesPerDay)))} days)`
-              : `${activeTeamsCount} active teams × ${legs}x = ${previewFixtureCount} fixtures (~${Math.max(1, Math.ceil(previewFixtureCount / Math.max(1, matchesPerDay)))} days)`}
+              ? `${groupCount} groups · interleaved matchdays · ${previewFixtureCount} fixtures (~${Math.max(1, Math.ceil(previewFixtureCount / safeMatchesPerDay))} days)`
+              : `${activeTeamsCount} active teams × ${legs}x = ${previewFixtureCount} fixtures (~${Math.max(1, Math.ceil(previewFixtureCount / safeMatchesPerDay))} days)`}
           </p>
 
           {isGroupMode && draftDirty && (
