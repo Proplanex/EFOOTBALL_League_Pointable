@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Crown, Flame, Swords, Trophy, X } from 'lucide-react';
 import { ClubCrest } from './ClubCrest';
+import { SmartFaceImage } from './SmartFaceImage';
 import { usePhotoZoom } from './PhotoZoom';
 import { computeGroupStandings } from '../lib/tournamentMath';
 import type { MatchRecord, Team, TournamentSnapshot } from '../types/tournament';
@@ -150,11 +151,13 @@ export function ShowcaseBanner({ snapshot, teamsById }: ShowcaseBannerProps) {
                     onClick={() => openZoom(champPlayerPhoto, `Champion · ${champPlayer} (${champClub})`)}
                     className="block h-16 w-16 sm:h-20 sm:w-20 rounded-xl overflow-hidden border-2 border-[#F5B700]/75 bg-[#050811] cursor-pointer"
                   >
-                    <img
+                    <SmartFaceImage
                       src={champPlayerPhoto}
                       alt={champPlayer}
                       referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover object-top hover:scale-105 transition-transform"
+                      targetY={0.45}
+                      maxZoom={1}
+                      className="h-full w-full object-cover hover:scale-105 transition-transform"
                     />
                   </button>
                 ) : champTeam ? (
@@ -212,7 +215,7 @@ export function ShowcaseBanner({ snapshot, teamsById }: ShowcaseBannerProps) {
                       onClick={() => openZoom(runnerPlayerPhoto, `Runner-Up · ${runnerPlayer} (${runnerClub})`)}
                       className="block h-11 w-11 rounded-lg overflow-hidden border border-[#00F0FF]/50 bg-[#050811] cursor-pointer"
                     >
-                      <img src={runnerPlayerPhoto} alt={runnerPlayer} referrerPolicy="no-referrer" className="h-full w-full object-cover object-top" />
+                      <SmartFaceImage src={runnerPlayerPhoto} alt={runnerPlayer} referrerPolicy="no-referrer" targetY={0.45} maxZoom={1} className="h-full w-full object-cover" />
                     </button>
                   ) : (
                     <div className="h-11 w-11 rounded-lg bg-white/[0.04] border border-white/10 flex items-center justify-center text-[11px] font-display font-bold text-slate-400">
@@ -272,11 +275,13 @@ export function ShowcaseBanner({ snapshot, teamsById }: ShowcaseBannerProps) {
                       onClick={() => openZoom(champPlayerPhoto, `Champion · ${champPlayer} (${champClub})`)}
                       className="block h-28 w-28 sm:h-32 sm:w-32 rounded-2xl overflow-hidden border-2 border-[#F5B700] bg-[#050811] shadow-[0_0_28px_-6px_rgba(245,183,0,0.5)] cursor-pointer"
                     >
-                      <img
+                      <SmartFaceImage
                         src={champPlayerPhoto}
                         alt={champPlayer || `${champClub} champion`}
                         referrerPolicy="no-referrer"
-                        className="h-full w-full object-cover object-top hover:scale-105 transition-transform"
+                        targetY={0.45}
+                        maxZoom={1.15}
+                        className="h-full w-full object-cover hover:scale-105 transition-transform"
                       />
                     </button>
                   ) : champTeam ? (
@@ -461,11 +466,13 @@ export function ShowcaseBanner({ snapshot, teamsById }: ShowcaseBannerProps) {
                       onClick={() => openZoom(home.playerPhotoUrl, `${home.playerName} (${home.clubName})`)}
                       className="h-9 w-9 rounded-lg overflow-hidden border border-[#00F0FF]/45 bg-[#050811] shrink-0 cursor-pointer"
                     >
-                      <img
+                      <SmartFaceImage
                         src={home.playerPhotoUrl}
                         alt={home.playerName}
                         referrerPolicy="no-referrer"
-                        className="h-full w-full object-cover object-[50%_20%]"
+                        targetY={0.45}
+                        maxZoom={1}
+                        className="h-full w-full object-cover"
                       />
                     </button>
                   ) : (
@@ -490,11 +497,13 @@ export function ShowcaseBanner({ snapshot, teamsById }: ShowcaseBannerProps) {
                       onClick={() => openZoom(away.playerPhotoUrl, `${away.playerName} (${away.clubName})`)}
                       className="h-9 w-9 rounded-lg overflow-hidden border border-[#00F0FF]/45 bg-[#050811] shrink-0 cursor-pointer"
                     >
-                      <img
+                      <SmartFaceImage
                         src={away.playerPhotoUrl}
                         alt={away.playerName}
                         referrerPolicy="no-referrer"
-                        className="h-full w-full object-cover object-[50%_20%]"
+                        targetY={0.45}
+                        maxZoom={1}
+                        className="h-full w-full object-cover"
                       />
                     </button>
                   ) : (
@@ -552,11 +561,13 @@ export function ShowcaseBanner({ snapshot, teamsById }: ShowcaseBannerProps) {
                         className="block h-11 w-11 rounded-xl overflow-hidden border border-[#00F0FF]/55 bg-[#050811] cursor-pointer"
                         title={`View ${top.team.playerName}`}
                       >
-                        <img
+                        <SmartFaceImage
                           src={top.team.playerPhotoUrl}
                           alt={top.team.playerName}
                           referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover object-[50%_20%]"
+                          targetY={0.45}
+                          maxZoom={1}
+                          className="h-full w-full object-cover"
                         />
                       </button>
                     ) : (
@@ -625,11 +636,13 @@ export function ShowcaseBanner({ snapshot, teamsById }: ShowcaseBannerProps) {
             }
             className="cursor-pointer shrink-0"
           >
-            <img
+            <SmartFaceImage
               src={leader.team.playerPhotoUrl}
               alt={leader.team.playerName}
               referrerPolicy="no-referrer"
-              className="h-16 w-16 rounded-xl object-cover object-[50%_20%] border border-[#00F0FF]/50 bg-[#050811]"
+              targetY={0.45}
+              maxZoom={1}
+              className="h-16 w-16 rounded-xl object-cover border border-[#00F0FF]/50 bg-[#050811]"
             />
           </button>
         )}

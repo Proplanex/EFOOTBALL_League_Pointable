@@ -1,5 +1,6 @@
 import { Lock } from 'lucide-react';
 import { ClubCrest } from './ClubCrest';
+import { SmartFaceImage } from './SmartFaceImage';
 import { usePhotoZoom } from './PhotoZoom';
 import { formatDhakaDateLabel } from '../lib/dhakaTime';
 import { getMatchStageLabel } from '../lib/tournamentMath';
@@ -80,11 +81,13 @@ export function MatchCard({ match, teamsById, compact = false }: MatchCardProps)
                 }`}
                 title={`View ${home.playerName}`}
               >
-                <img
+                <SmartFaceImage
                   src={home.playerPhotoUrl}
                   alt={home.playerName}
                   referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover object-[50%_20%]"
+                  targetY={0.45}
+                  maxZoom={1}
+                  className="h-full w-full object-cover"
                 />
               </button>
             ) : (
@@ -150,11 +153,13 @@ export function MatchCard({ match, teamsById, compact = false }: MatchCardProps)
                 }`}
                 title={`View ${away.playerName}`}
               >
-                <img
+                <SmartFaceImage
                   src={away.playerPhotoUrl}
                   alt={away.playerName}
                   referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover object-[50%_20%]"
+                  targetY={0.45}
+                  maxZoom={1}
+                  className="h-full w-full object-cover"
                 />
               </button>
             ) : (

@@ -11,6 +11,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { ClubCrest } from './ClubCrest';
+import { SmartFaceImage } from './SmartFaceImage';
 import { usePhotoZoom } from './PhotoZoom';
 import { getLeagueProgress, getRegistrationStatus } from '../lib/registration';
 import { computeGroupStandings } from '../lib/tournamentMath';
@@ -115,14 +116,54 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
   const leader = snapshot.standings[0] ?? null;
   const hasPlayedAny = snapshot.standings.some((s) => s.mp > 0);
 
-  const topScorerRow = useMemo(() => {
-    if (snapshot.standings.length === 0) return null;
+  const sortedScorers = useMemo(() => {
+    if (snapshot.standings.length === 0) return [];
     return [...snapshot.standings].sort((a, b) => {
       if (b.gf !== a.gf) return b.gf - a.gf;
       if (b.gd !== a.gd) return b.gd - a.gd;
       return a.mp - b.mp;
-    })[0];
+    });
   }, [snapshot.standings]);
+
+  const topScorerRow = sortedScorers[0] ?? null;
+  const secondScorerRow = sortedScorers[1] && sortedScorers[1].gf > 0 ? sortedScorers[1] : null;
+
+  const groupStageStats = useMemo(() => {
+    if (!isGroupMode) {
+      return {
+        totalMatches: 0,
+        completedMatches: 0,
+        liveMatches: 0,
+        totalGoals: 0,
+        pct: 0,
+        nextMatch: null as (typeof snapshot.matches)[number] | null,
+      };
+    }
+    const groupMatches = snapshot.matches.filter((m) => m.stage === 'GROUP');
+    const completed = groupMatches.filter(
+      (m) => m.matchStatus === 'Completed' && m.homeScore !== null && m.awayScore !== null,
+    );
+    const live = groupMatches.filter((m) => m.matchStatus === 'Live');
+    const totalGoals = completed.reduce(
+      (sum, m) => sum + (m.homeScore ?? 0) + (m.awayScore ?? 0),
+      0,
+    );
+    const totalMatches = groupMatches.length;
+    const completedMatches = completed.length;
+    const pct = totalMatches > 0 ? Math.round((completedMatches / totalMatches) * 100) : 0;
+    const upcoming = groupMatches
+      .filter((m) => m.matchStatus === 'Upcoming')
+      .sort((a, b) => a.matchDate.localeCompare(b.matchDate) || a.matchTime.localeCompare(b.matchTime));
+    const nextMatch = live[0] ?? upcoming[0] ?? null;
+    return {
+      totalMatches,
+      completedMatches,
+      liveMatches: live.length,
+      totalGoals,
+      pct,
+      nextMatch,
+    };
+  }, [isGroupMode, snapshot.matches]);
 
   const recentCompleted = useMemo(() => {
     return snapshot.matches
@@ -273,23 +314,73 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
         aria-hidden="true"
       />
 
+      {/* Slide 4 Full-Bleed Right-Side Top Scorer Portrait (Desktop, matches Champion Banner) */}
+      {activeIndex === 3 && topScorerRow && topScorerRow.gf > 0 && topScorerRow.team.playerPhotoUrl && (
+        <div
+          key="slide-3-backdrop-photo"
+          className="ef-slide-in-ltr hidden lg:block absolute top-0 right-0 bottom-0 w-[44%] z-[5] overflow-hidden"
+        >
+          <SmartFaceImage
+            src={topScorerRow.team.playerPhotoUrl}
+            alt={`${topScorerRow.team.playerName} (${topScorerRow.team.clubName}) top scorer team`}
+            referrerPolicy="no-referrer"
+            targetY={0.42}
+            maxZoom={1.18}
+            onClick={() =>
+              openZoom(
+                topScorerRow.team.playerPhotoUrl,
+                `Top Scorer Team · ${topScorerRow.team.playerName} (${topScorerRow.team.clubName} · ${topScorerRow.gf} Goals)`,
+              )
+            }
+            className="h-full w-full object-cover cursor-pointer hover:scale-[1.03] transition-transform duration-300"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-r from-[#050811] via-[#050811]/25 to-transparent pointer-events-none"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-t from-[#050811]/75 via-transparent to-transparent pointer-events-none"
+          />
+          {topScorerRow.team.clubPhotoUrl && (
+            <button
+              type="button"
+              onClick={() =>
+                openZoom(topScorerRow.team.clubPhotoUrl, `${topScorerRow.team.clubName} Crest`)
+              }
+              className="absolute bottom-16 right-6 z-10 h-14 w-14 rounded-xl overflow-hidden border-2 border-[#F5B700] bg-[#050811]/90 shadow-xl cursor-pointer"
+              title={`${topScorerRow.team.clubName} logo`}
+            >
+              <img
+                src={topScorerRow.team.clubPhotoUrl}
+                alt={`${topScorerRow.team.clubName} logo`}
+                referrerPolicy="no-referrer"
+                className="h-full w-full object-cover"
+              />
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Slide 5 Full-Bleed Right-Side Champion Portrait (Desktop) */}
       {activeIndex === 4 && champSlide?.champPlayerPhoto && (
         <div
           key="slide-4-backdrop-photo"
           className="ef-slide-in-ltr hidden lg:block absolute top-0 right-0 bottom-0 w-[44%] z-[5] overflow-hidden"
         >
-          <img
+          <SmartFaceImage
             src={champSlide.champPlayerPhoto}
             alt={`${champSlide.playerName} (${champSlide.clubName}) champion`}
             referrerPolicy="no-referrer"
+            targetY={0.42}
+            maxZoom={1.18}
             onClick={() =>
               openZoom(
                 champSlide.champPlayerPhoto,
                 `Champion · ${champSlide.playerName} (${champSlide.clubName})`,
               )
             }
-            className="h-full w-full object-cover object-[50%_25%] cursor-pointer hover:scale-[1.03] transition-transform duration-300"
+            className="h-full w-full object-cover cursor-pointer hover:scale-[1.03] transition-transform duration-300"
           />
           <div
             aria-hidden="true"
@@ -322,7 +413,10 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
       {/* Main Slide Viewport */}
       <div
         className={`relative z-10 min-h-[360px] sm:min-h-[390px] p-6 sm:p-10 lg:p-12 pb-16 sm:pb-16 flex flex-col justify-center ${
-          activeIndex === 4 && champSlide?.champPlayerPhoto ? 'lg:pointer-events-none' : ''
+          (activeIndex === 4 && champSlide?.champPlayerPhoto) ||
+          (activeIndex === 3 && topScorerRow && topScorerRow.gf > 0 && topScorerRow.team.playerPhotoUrl)
+            ? 'lg:pointer-events-none'
+            : ''
         }`}
       >
         {/* Slide 0: New Tournament Announcement */}
@@ -567,7 +661,7 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
           <div key="slide-2" className="ef-slide-in-ltr grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             {isGroupMode && groupTables.some((g) => g.standings.length > 0) ? (
               <div className="lg:col-span-12 space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-end justify-between gap-4">
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#00F0FF]">
                       <Trophy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -576,16 +670,41 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
                       <span className="text-[#F5B700]">Top {advancePerGroup} Advance</span>
                     </div>
                     <h2 className="font-display font-bold text-3xl sm:text-4xl text-white">
-                      {hasPlayedAny ? 'Current Group #1s' : 'Group Stage Ready'}
+                      {hasPlayedAny ? 'Current Group Standings Snapshot' : 'Group Stage Ready'}
                     </h2>
                   </div>
-                  <button
-                    onClick={() => onNavigate('standings')}
-                    className="inline-flex items-center gap-2 rounded-lg bg-[#00F0FF] px-5 py-2.5 text-sm font-semibold text-[#050811] hover:bg-[#4DF5FF] transition-colors cursor-pointer"
-                  >
-                    View Group Tables
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </button>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="hidden sm:flex items-center gap-4 rounded-xl border border-white/10 bg-[#050811]/70 px-4 py-2 font-mono-tabular text-xs">
+                      <div>
+                        <span className="text-slate-400">Played </span>
+                        <span className="font-bold text-white">
+                          {groupStageStats.completedMatches}/{groupStageStats.totalMatches}
+                        </span>
+                      </div>
+                      <span className="h-3 w-px bg-white/10" aria-hidden="true" />
+                      <div>
+                        <span className="text-slate-400">Goals </span>
+                        <span className="font-bold text-[#F5B700]">
+                          {groupStageStats.totalGoals}
+                        </span>
+                      </div>
+                      <span className="h-3 w-px bg-white/10" aria-hidden="true" />
+                      <div>
+                        <span className="text-slate-400">Qualifying </span>
+                        <span className="font-bold text-[#00F0FF]">
+                          {groupTables.length * advancePerGroup}
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => onNavigate('standings')}
+                      className="inline-flex items-center gap-2 rounded-lg bg-[#00F0FF] px-5 py-2.5 text-sm font-semibold text-[#050811] hover:bg-[#4DF5FF] transition-colors cursor-pointer"
+                    >
+                      View Group Tables
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
 
                 <div
@@ -596,65 +715,199 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
                   {groupTables.map((group) => {
                     const top = group.standings[0];
                     if (!top) return null;
+                    const chasers = group.standings.slice(1, 3);
+                    const groupGoals = group.standings.reduce((sum, r) => sum + r.gf, 0);
                     return (
                       <div
                         key={group.groupName}
-                        className="glass-panel rounded-xl border border-[#00F0FF]/30 p-4 flex items-center justify-between gap-3"
+                        className="glass-panel rounded-xl border border-[#00F0FF]/30 p-3.5 flex flex-col gap-3"
                       >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="relative shrink-0">
-                            {top.team.playerPhotoUrl ? (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  openZoom(
-                                    top.team.playerPhotoUrl,
-                                    `Group ${group.groupName} Leader · ${top.team.playerName} (${top.team.clubName})`,
-                                  )
-                                }
-                                className="block h-12 w-12 rounded-xl overflow-hidden border border-[#00F0FF]/55 bg-[#050811] cursor-pointer"
-                                title={`View ${top.team.playerName}`}
-                              >
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-mono-tabular">
+                          <span className="font-semibold text-[#00F0FF] tracking-wide">
+                            GROUP {group.groupName}
+                          </span>
+                          <span className="text-slate-400">
+                            {group.matchesCompleted}/{group.matchesTotal} MP · {groupGoals} G
+                          </span>
+                        </div>
+
+                        {/* #1 Group Leader Row */}
+                        <div className="flex items-center justify-between gap-2.5">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="relative shrink-0">
+                              {top.team.playerPhotoUrl ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openZoom(
+                                      top.team.playerPhotoUrl,
+                                      `Group ${group.groupName} Leader · ${top.team.playerName} (${top.team.clubName})`,
+                                    )
+                                  }
+                                  className="block h-11 w-11 rounded-xl overflow-hidden border border-[#F5B700]/70 bg-[#050811] cursor-pointer"
+                                  title={`View ${top.team.playerName}`}
+                                >
+                                  <SmartFaceImage
+                                    src={top.team.playerPhotoUrl}
+                                    alt={top.team.playerName}
+                                    referrerPolicy="no-referrer"
+                                    targetY={0.45}
+                                    maxZoom={1}
+                                    className="h-full w-full object-cover"
+                                  />
+                                </button>
+                              ) : (
+                                <ClubCrest team={top.team} size="sm" />
+                              )}
+                              {top.team.playerPhotoUrl && top.team.clubPhotoUrl && (
                                 <img
-                                  src={top.team.playerPhotoUrl}
-                                  alt={top.team.playerName}
+                                  src={top.team.clubPhotoUrl}
+                                  alt={`${top.team.clubName} logo`}
                                   referrerPolicy="no-referrer"
-                                  className="h-full w-full object-cover object-[50%_20%]"
+                                  className="absolute -bottom-1 -right-1 h-4 w-4 rounded object-cover border border-[#050811] bg-[#050811] pointer-events-none"
                                 />
-                              </button>
-                            ) : (
-                              <ClubCrest team={top.team} size="sm" />
-                            )}
-                            {top.team.playerPhotoUrl && top.team.clubPhotoUrl && (
-                              <img
-                                src={top.team.clubPhotoUrl}
-                                alt={`${top.team.clubName} logo`}
-                                referrerPolicy="no-referrer"
-                                className="absolute -bottom-1 -right-1 h-4 w-4 rounded object-cover border border-[#050811] bg-[#050811] pointer-events-none"
-                              />
-                            )}
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-sm font-bold text-white truncate">
+                                {top.team.clubName}
+                              </p>
+                              <p className="text-[11px] text-slate-300 truncate">
+                                {top.team.playerName}
+                              </p>
+                              <p className="text-[10px] font-mono-tabular text-slate-400">
+                                {top.w}W-{top.d}D-{top.l}L · GF {top.gf}
+                              </p>
+                            </div>
                           </div>
-                          <div className="min-w-0">
-                            <p className="text-[11px] font-mono-tabular text-[#00F0FF]">
-                              Group {group.groupName}
+                          <div className="text-right font-mono-tabular shrink-0">
+                            <p className="text-lg font-bold text-[#F5B700] leading-tight">
+                              {top.pts}
                             </p>
-                            <p className="text-sm font-bold text-white truncate">
-                              {top.team.clubName}
-                            </p>
-                            <p className="text-[11px] text-slate-300 truncate">
-                              {top.team.playerName}
+                            <p className="text-[10px] text-slate-400">
+                              PTS · {top.gd >= 0 ? `+${top.gd}` : top.gd}
                             </p>
                           </div>
                         </div>
-                        <div className="text-right font-mono-tabular shrink-0">
-                          <p className="text-lg font-bold text-[#F5B700]">{top.pts}</p>
-                          <p className="text-[10px] text-slate-400">
-                            PTS · {top.gd >= 0 ? `+${top.gd}` : top.gd}
-                          </p>
-                        </div>
+
+                        {/* Qualification Chasers (#2 & #3) */}
+                        {chasers.length > 0 && (
+                          <div className="pt-2.5 border-t border-white/[0.08] space-y-1.5">
+                            {chasers.map((row, cIdx) => {
+                              const rank = cIdx + 2;
+                              const isAdvancing = rank <= advancePerGroup;
+                              return (
+                                <div
+                                  key={row.team.teamId}
+                                  className="flex items-center justify-between gap-2 text-xs"
+                                >
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <span
+                                      className={`w-4 text-[10px] font-mono-tabular font-bold shrink-0 ${
+                                        isAdvancing ? 'text-[#00F0FF]' : 'text-slate-500'
+                                      }`}
+                                    >
+                                      #{rank}
+                                    </span>
+                                    {row.team.playerPhotoUrl ? (
+                                      <SmartFaceImage
+                                        src={row.team.playerPhotoUrl}
+                                        alt={row.team.playerName}
+                                        referrerPolicy="no-referrer"
+                                        targetY={0.45}
+                                        maxZoom={1}
+                                        className="h-5 w-5 rounded-md object-cover border border-white/15 shrink-0"
+                                      />
+                                    ) : (
+                                      <div className="shrink-0 scale-75 -mx-1">
+                                        <ClubCrest team={row.team} size="sm" />
+                                      </div>
+                                    )}
+                                    <span className="text-slate-200 font-medium truncate">
+                                      {row.team.clubName}
+                                    </span>
+                                  </div>
+                                  <div className="font-mono-tabular text-[11px] shrink-0 flex items-center gap-1.5">
+                                    <span className="text-slate-400">
+                                      {row.gd >= 0 ? `+${row.gd}` : row.gd}
+                                    </span>
+                                    <span
+                                      className={`font-bold ${
+                                        isAdvancing ? 'text-[#00F0FF]' : 'text-slate-300'
+                                      }`}
+                                    >
+                                      {row.pts}p
+                                    </span>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
+                </div>
+
+                {/* Bottom Group Stage Progress & Live Match Strip */}
+                <div className="glass-panel rounded-xl border border-white/[0.08] px-4 py-3 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+                  <div className="md:col-span-5 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] font-mono-tabular">
+                      <span className="text-slate-300">Group Stage Progress</span>
+                      <span className="text-[#00F0FF] font-semibold">
+                        {groupStageStats.completedMatches}/{groupStageStats.totalMatches} ({groupStageStats.pct}%)
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#00F0FF] to-[#F5B700] transition-all duration-300"
+                        style={{ width: `${groupStageStats.pct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="md:col-span-7 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    {topScorerRow && topScorerRow.gf > 0 ? (
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Flame className="h-3.5 w-3.5 text-[#F5B700] shrink-0" aria-hidden="true" />
+                        <span className="text-slate-400">Best Attack:</span>
+                        <span className="font-semibold text-white truncate">
+                          {topScorerRow.team.clubName}
+                        </span>
+                        <span className="font-mono-tabular text-[#F5B700] font-bold shrink-0">
+                          {topScorerRow.gf}G
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2 text-slate-400">
+                        <Trophy className="h-3.5 w-3.5 text-[#00F0FF] shrink-0" aria-hidden="true" />
+                        <span>{groupTables.length} active groups · {snapshot.kpis.totalTeams} clubs</span>
+                      </div>
+                    )}
+
+                    {groupStageStats.nextMatch && (
+                      <div className="flex items-center gap-2 font-mono-tabular min-w-0">
+                        <span
+                          className={`text-[11px] font-semibold shrink-0 ${
+                            groupStageStats.nextMatch.matchStatus === 'Live'
+                              ? 'text-[#00F0FF]'
+                              : 'text-slate-400'
+                          }`}
+                        >
+                          {groupStageStats.nextMatch.matchStatus === 'Live' ? 'LIVE:' : 'Next:'}
+                        </span>
+                        <span className="text-white truncate">
+                          {teamsById.get(groupStageStats.nextMatch.homeTeamId)?.clubName ?? 'TBD'} vs{' '}
+                          {teamsById.get(groupStageStats.nextMatch.awayTeamId)?.clubName ?? 'TBD'}
+                        </span>
+                        {groupStageStats.nextMatch.groupName && (
+                          <span className="text-slate-400 shrink-0">
+                            (Grp {groupStageStats.nextMatch.groupName})
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             ) : leader && hasPlayedAny ? (
@@ -742,11 +995,13 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
                         }
                         className="block h-44 w-44 sm:h-52 sm:w-52 rounded-2xl overflow-hidden border-2 border-[#00F0FF]/60 bg-[#050811] shadow-[0_0_45px_-12px_rgba(0,240,255,0.45)] cursor-pointer"
                       >
-                        <img
+                        <SmartFaceImage
                           src={leader.team.playerPhotoUrl}
                           alt={leader.team.playerName}
                           referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover object-[50%_20%] hover:scale-105 transition-transform"
+                          targetY={0.45}
+                          maxZoom={1.15}
+                          className="h-full w-full object-cover hover:scale-105 transition-transform"
                         />
                       </button>
                     ) : (
@@ -801,17 +1056,25 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
           </div>
         )}
 
-        {/* Slide 3: Top Goal Scorer Team */}
+        {/* Slide 3: Top Goal Scorer Team (styled like Tournament Champion Banner) */}
         {activeIndex === 3 && (
           <div key="slide-3" className="ef-slide-in-ltr grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             {topScorerRow && topScorerRow.gf > 0 ? (
               <>
-                <div className="lg:col-span-7 space-y-5">
+                <div className="lg:col-span-7 space-y-4 pointer-events-auto">
                   <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#F5B700]">
                     <Flame className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span>Top Goal Scorer Team</span>
                     <span aria-hidden="true" className="text-slate-500">·</span>
                     <span className="text-slate-300">{snapshot.settings.seasonLabel}</span>
+                    {isGroupMode && topScorerRow.team.groupName && (
+                      <>
+                        <span aria-hidden="true" className="text-slate-500">·</span>
+                        <span className="text-[#00F0FF]">
+                          Group {topScorerRow.team.groupName}
+                        </span>
+                      </>
+                    )}
                   </div>
 
                   <div>
@@ -824,22 +1087,47 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-3 max-w-md font-mono-tabular">
-                    <div className="glass-panel rounded-xl border border-[#F5B700]/40 p-3.5">
+                  <p className="font-mono-tabular text-base sm:text-lg font-bold text-[#00F0FF]">
+                    {topScorerRow.gf} Goals Scored ·{' '}
+                    {(topScorerRow.gf / Math.max(1, topScorerRow.mp)).toFixed(1)} / Match · GD{' '}
+                    {topScorerRow.gd >= 0 ? `+${topScorerRow.gd}` : topScorerRow.gd}
+                  </p>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 max-w-lg font-mono-tabular">
+                    <div className="glass-panel rounded-xl border border-[#F5B700]/40 p-3">
                       <p className="text-[11px] text-slate-400">Goals For</p>
-                      <p className="text-3xl font-bold text-[#F5B700]">{topScorerRow.gf}</p>
+                      <p className="text-2xl font-bold text-[#F5B700]">{topScorerRow.gf}</p>
                     </div>
-                    <div className="glass-panel rounded-xl border border-white/[0.08] p-3.5">
+                    <div className="glass-panel rounded-xl border border-white/[0.08] p-3">
                       <p className="text-[11px] text-slate-400">Per Match</p>
-                      <p className="text-3xl font-bold text-[#00F0FF]">
+                      <p className="text-2xl font-bold text-[#00F0FF]">
                         {(topScorerRow.gf / Math.max(1, topScorerRow.mp)).toFixed(1)}
                       </p>
                     </div>
-                    <div className="glass-panel rounded-xl border border-white/[0.08] p-3.5">
+                    <div className="glass-panel rounded-xl border border-white/[0.08] p-3">
                       <p className="text-[11px] text-slate-400">Conceded</p>
-                      <p className="text-3xl font-bold text-white">{topScorerRow.ga}</p>
+                      <p className="text-2xl font-bold text-white">{topScorerRow.ga}</p>
+                    </div>
+                    <div className="glass-panel rounded-xl border border-white/[0.08] p-3">
+                      <p className="text-[11px] text-slate-400">W-D-L ({topScorerRow.mp})</p>
+                      <p className="text-lg font-bold text-white leading-8">
+                        {topScorerRow.w}-{topScorerRow.d}-{topScorerRow.l}
+                      </p>
                     </div>
                   </div>
+
+                  {secondScorerRow && (
+                    <p className="text-sm text-slate-300">
+                      Chasing #2:{' '}
+                      <span className="text-white font-semibold">
+                        {secondScorerRow.team.clubName}
+                      </span>{' '}
+                      ({secondScorerRow.team.playerName}) ·{' '}
+                      <span className="font-mono-tabular text-[#F5B700] font-semibold">
+                        {secondScorerRow.gf} Goals
+                      </span>
+                    </p>
+                  )}
 
                   <button
                     onClick={() => onNavigate('standings')}
@@ -850,35 +1138,33 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
                   </button>
                 </div>
 
-                <div className="lg:col-span-5 flex items-center justify-start lg:justify-end">
-                  <div className="relative">
+                {/* Mobile Top Scorer Portrait (Desktop uses full-bleed right panel like Champion Banner) */}
+                <div className="lg:col-span-5 lg:hidden">
+                  <div className="relative h-64 sm:h-72 w-full rounded-2xl overflow-hidden border-2 border-[#F5B700]/75 bg-[#050811]">
                     {topScorerRow.team.playerPhotoUrl ? (
-                      <button
-                        type="button"
+                      <SmartFaceImage
+                        src={topScorerRow.team.playerPhotoUrl}
+                        alt={topScorerRow.team.playerName}
+                        referrerPolicy="no-referrer"
+                        targetY={0.42}
+                        maxZoom={1.18}
                         onClick={() =>
                           openZoom(
                             topScorerRow.team.playerPhotoUrl,
-                            `Top Scorer Team · ${topScorerRow.team.clubName} (${topScorerRow.gf} Goals)`,
+                            `Top Scorer Team · ${topScorerRow.team.playerName} (${topScorerRow.team.clubName} · ${topScorerRow.gf} Goals)`,
                           )
                         }
-                        className="block h-44 w-44 sm:h-52 sm:w-52 rounded-2xl overflow-hidden border-2 border-[#F5B700]/70 bg-[#050811] shadow-[0_0_45px_-12px_rgba(245,183,0,0.45)] cursor-pointer"
-                      >
-                        <img
-                          src={topScorerRow.team.playerPhotoUrl}
-                          alt={topScorerRow.team.playerName}
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover object-[50%_20%] hover:scale-105 transition-transform"
-                        />
-                      </button>
+                        className="h-full w-full object-cover cursor-pointer"
+                      />
                     ) : (
-                      <div className="h-44 w-44 sm:h-52 sm:w-52 rounded-2xl border-2 border-[#F5B700]/50 bg-[#0B1120] flex flex-col items-center justify-center gap-3">
-                        <ClubCrest team={topScorerRow.team} size="lg" />
-                        <span className="font-mono-tabular text-xs text-[#F5B700]">
+                      <div className="h-full w-full bg-[#0B1120] flex flex-col items-center justify-center gap-2">
+                        <Flame className="h-12 w-12 text-[#F5B700]" aria-hidden="true" />
+                        <span className="font-mono-tabular text-xs font-semibold text-white">
                           {topScorerRow.gf} Goals Scored
                         </span>
                       </div>
                     )}
-                    {topScorerRow.team.clubPhotoUrl && topScorerRow.team.playerPhotoUrl && (
+                    {topScorerRow.team.clubPhotoUrl && (
                       <button
                         type="button"
                         onClick={() =>
@@ -887,7 +1173,7 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
                             `${topScorerRow.team.clubName} Crest`,
                           )
                         }
-                        className="absolute -bottom-3 -left-3 h-14 w-14 rounded-xl overflow-hidden border-2 border-[#00F0FF]/80 bg-[#050811] shadow-lg cursor-pointer"
+                        className="absolute bottom-3 right-3 h-12 w-12 rounded-xl overflow-hidden border-2 border-[#F5B700] bg-[#050811] shadow-lg cursor-pointer"
                         title={`${topScorerRow.team.clubName} logo`}
                       >
                         <img
@@ -900,6 +1186,38 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
                     )}
                   </div>
                 </div>
+
+                {/* Desktop fallback when no player photo uploaded */}
+                {!topScorerRow.team.playerPhotoUrl && (
+                  <div className="hidden lg:flex lg:col-span-5 items-center justify-end">
+                    <div className="relative h-56 w-56 rounded-2xl border-2 border-[#F5B700]/60 bg-[#0B1120] flex flex-col items-center justify-center gap-2">
+                      <ClubCrest team={topScorerRow.team} size="lg" />
+                      <span className="font-mono-tabular text-xs font-semibold text-[#F5B700]">
+                        {topScorerRow.gf} Goals Scored
+                      </span>
+                      {topScorerRow.team.clubPhotoUrl && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openZoom(
+                              topScorerRow.team.clubPhotoUrl,
+                              `${topScorerRow.team.clubName} Crest`,
+                            )
+                          }
+                          className="absolute -bottom-2.5 -right-2.5 h-12 w-12 rounded-xl overflow-hidden border-2 border-[#F5B700] bg-[#050811] shadow-lg cursor-pointer"
+                          title={`${topScorerRow.team.clubName} logo`}
+                        >
+                          <img
+                            src={topScorerRow.team.clubPhotoUrl}
+                            alt={`${topScorerRow.team.clubName} logo`}
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-cover"
+                          />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
               </>
             ) : (
               <div className="lg:col-span-12 space-y-4 max-w-2xl">
@@ -980,17 +1298,19 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
                 <div className="lg:col-span-5 lg:hidden">
                   <div className="relative h-64 sm:h-72 w-full rounded-2xl overflow-hidden border-2 border-[#F5B700]/75 bg-[#050811]">
                     {champSlide.champPlayerPhoto ? (
-                      <img
+                      <SmartFaceImage
                         src={champSlide.champPlayerPhoto}
                         alt={champSlide.playerName}
                         referrerPolicy="no-referrer"
+                        targetY={0.42}
+                        maxZoom={1.18}
                         onClick={() =>
                           openZoom(
                             champSlide.champPlayerPhoto,
                             `Champion · ${champSlide.playerName} (${champSlide.clubName})`,
                           )
                         }
-                        className="h-full w-full object-cover object-[50%_25%] cursor-pointer"
+                        className="h-full w-full object-cover cursor-pointer"
                       />
                     ) : (
                       <div className="h-full w-full bg-[#0B1120] flex flex-col items-center justify-center gap-2">

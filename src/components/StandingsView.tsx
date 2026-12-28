@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ClubCrest } from './ClubCrest';
+import { SmartFaceImage } from './SmartFaceImage';
 import { usePhotoZoom } from './PhotoZoom';
 import { computeGroupStandings } from '../lib/tournamentMath';
 import type { StandingRow, TournamentSnapshot } from '../types/tournament';
@@ -104,11 +105,13 @@ export function StandingsView({ snapshot }: StandingsViewProps) {
                           }
                           className="shrink-0 cursor-pointer"
                         >
-                          <img
+                          <SmartFaceImage
                             src={row.team.playerPhotoUrl}
                             alt={row.team.playerName}
                             referrerPolicy="no-referrer"
-                            className="h-7 w-7 rounded-full object-cover object-top border border-[#00F0FF]/40 bg-[#050811]"
+                            targetY={0.45}
+                            maxZoom={1}
+                            className="h-7 w-7 rounded-full object-cover border border-[#00F0FF]/40 bg-[#050811]"
                           />
                         </button>
                       )}

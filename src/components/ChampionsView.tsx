@@ -1,5 +1,6 @@
 import { Crown, Trophy } from 'lucide-react';
 import { ClubCrest } from './ClubCrest';
+import { SmartFaceImage } from './SmartFaceImage';
 import { usePhotoZoom } from './PhotoZoom';
 import { getTournamentModeLabel } from '../lib/tournamentMath';
 import type { Team, TournamentSnapshot } from '../types/tournament';
@@ -142,14 +143,16 @@ export function ChampionsView({ snapshot, teamsById }: ChampionsViewProps) {
           {/* Left Hero Portrait */}
           <div className="lg:col-span-5 relative h-[340px] sm:h-[380px] lg:h-auto lg:min-h-[420px] bg-[#050811] overflow-hidden">
             {champPlayerPhoto ? (
-              <img
+              <SmartFaceImage
                 src={champPlayerPhoto}
                 alt={`${champClub} champion`}
                 referrerPolicy="no-referrer"
+                targetY={0.42}
+                maxZoom={1.18}
                 onClick={() =>
                   openZoom(champPlayerPhoto, `Champion · ${champPlayer} (${champClub})`)
                 }
-                className="absolute inset-0 h-full w-full object-cover object-[50%_25%] cursor-pointer hover:scale-[1.02] transition-transform duration-300"
+                className="absolute inset-0 h-full w-full object-cover cursor-pointer hover:scale-[1.02] transition-transform duration-300"
               />
             ) : (
               <img
@@ -241,11 +244,13 @@ export function ChampionsView({ snapshot, teamsById }: ChampionsViewProps) {
                           }
                           className="block h-12 w-12 rounded-xl overflow-hidden border border-[#00F0FF]/50 bg-[#050811] cursor-pointer"
                         >
-                          <img
+                          <SmartFaceImage
                             src={runnerPlayerPhoto}
                             alt={runnerPlayer}
                             referrerPolicy="no-referrer"
-                            className="h-full w-full object-cover object-top"
+                            targetY={0.45}
+                            maxZoom={1}
+                            className="h-full w-full object-cover"
                           />
                         </button>
                       ) : runnerFallbackTeam ? (
@@ -342,11 +347,13 @@ export function ChampionsView({ snapshot, teamsById }: ChampionsViewProps) {
                           }
                           className="block h-20 w-20 rounded-xl overflow-hidden border-2 border-[#F5B700]/70 bg-[#050811] cursor-pointer"
                         >
-                          <img
+                          <SmartFaceImage
                             src={champPhoto}
                             alt={`${entry.playerName} champion`}
                             referrerPolicy="no-referrer"
-                            className="h-full w-full object-cover object-top hover:scale-105 transition-transform"
+                            targetY={0.45}
+                            maxZoom={1}
+                            className="h-full w-full object-cover hover:scale-105 transition-transform"
                           />
                         </button>
                       ) : (
@@ -398,11 +405,13 @@ export function ChampionsView({ snapshot, teamsById }: ChampionsViewProps) {
                               }
                               className="block h-12 w-12 rounded-xl overflow-hidden border border-[#00F0FF]/45 bg-[#050811] cursor-pointer"
                             >
-                              <img
+                              <SmartFaceImage
                                 src={runnerPhoto}
                                 alt={`${entry.runnerUpPlayer} runner-up`}
                                 referrerPolicy="no-referrer"
-                                className="h-full w-full object-cover object-top hover:scale-105 transition-transform"
+                                targetY={0.45}
+                                maxZoom={1}
+                                className="h-full w-full object-cover hover:scale-105 transition-transform"
                               />
                             </button>
                           ) : (

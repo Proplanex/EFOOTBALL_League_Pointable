@@ -3,6 +3,7 @@ import { MatchCard } from './MatchCard';
 import { ClubCrest } from './ClubCrest';
 import { HeroSlideshow } from './HeroSlideshow';
 import { ShowcaseBanner } from './ShowcaseBanner';
+import { SmartFaceImage } from './SmartFaceImage';
 import { usePhotoZoom } from './PhotoZoom';
 import { formatDhakaDateLabel } from '../lib/dhakaTime';
 import { getLeagueProgress } from '../lib/registration';
@@ -135,11 +136,13 @@ export function HomeView({ snapshot, teamsById, onNavigate, onOpenKnockout }: Ho
                 className="relative shrink-0 cursor-pointer"
               >
                 {snapshot.kpis.leader.team.playerPhotoUrl ? (
-                  <img
+                  <SmartFaceImage
                     src={snapshot.kpis.leader.team.playerPhotoUrl}
                     alt={snapshot.kpis.leader.team.playerName}
                     referrerPolicy="no-referrer"
-                    className="h-11 w-11 rounded-xl object-cover object-[50%_20%] border border-[#F5B700]/60 bg-[#050811]"
+                    targetY={0.45}
+                    maxZoom={1}
+                    className="h-11 w-11 rounded-xl object-cover border border-[#F5B700]/60 bg-[#050811]"
                   />
                 ) : (
                   <ClubCrest team={snapshot.kpis.leader.team} size="sm" />
@@ -238,11 +241,13 @@ export function HomeView({ snapshot, teamsById, onNavigate, onOpenKnockout }: Ho
                                     className="block h-8 w-8 rounded-full overflow-hidden border border-[#00F0FF]/45 bg-[#050811] cursor-pointer"
                                     title={`View ${row.team.playerName}`}
                                   >
-                                    <img
+                                    <SmartFaceImage
                                       src={row.team.playerPhotoUrl}
                                       alt={row.team.playerName}
                                       referrerPolicy="no-referrer"
-                                      className="h-full w-full object-cover object-[50%_20%]"
+                                      targetY={0.45}
+                                      maxZoom={1}
+                                      className="h-full w-full object-cover"
                                     />
                                   </button>
                                 ) : (
