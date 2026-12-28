@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { getDhakaDateString, normalizeDhakaDate } from '../lib/dhakaTime';
+import { isReservedRuleCategory } from '../lib/rulesConfig';
 import {
   buildGroupStageFixtures,
   buildRoundRobinPairs,
@@ -278,7 +279,9 @@ export const supabaseTournamentRepository: TournamentRepository = {
       body: String(r.body ?? ''),
       status: String(r.status ?? 'ENABLED'),
     }));
-    const rules = allRules.filter((r) => r.status !== 'DISABLED');
+    const rules = allRules.filter(
+      (r) => r.status !== 'DISABLED' && !isReservedRuleCategory(r.category),
+    );
 
     const hallOfFame: HallOfFameEntry[] = (hofRes.data ?? []).map((h: Record<string, unknown>) => ({
       id: Number(h.id),

@@ -1,6 +1,16 @@
-import { useState } from 'react';
-import { BookOpen, Plus, Save, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { BookOpen, Plus, Save, SlidersHorizontal, ShieldAlert, Trash2 } from 'lucide-react';
 import { apiTournamentRepository } from '../../services/repository';
+import {
+  encodeMatchSpecBody,
+  getMatchSpecsFromRules,
+  getRegularRules,
+  getRuleHighlightsFromRules,
+  MATCH_SPEC_CATEGORY,
+  RULE_HIGHLIGHT_CATEGORY,
+  type MatchSpecItem,
+  type RuleHighlightItem,
+} from '../../lib/rulesConfig';
 import type { RuleItem, TournamentSnapshot } from '../../types/tournament';
 
 interface AdminRulesTabProps {
@@ -10,7 +20,37 @@ interface AdminRulesTabProps {
 }
 
 export function AdminRulesTab({ snapshot, busy, runAction }: AdminRulesTabProps) {
-  const rulesList = snapshot.allRules ?? snapshot.rules;
+  const sourceRules = snapshot.allRules ?? snapshot.rules;
+  const rulesList = useMemo(() => getRegularRules(sourceRules), [sourceRules]);
+
+  // Editable Official Match Settings Strip (4 cards)
+  const initialSpecs = useMemo(() => getMatchSpecsFromRules(sourceRules), [sourceRules]);
+  const [specDrafts, setSpecDrafts] = useState<MatchSpecItem[]>(initialSpecs);
+  useEffect(() => {
+    setSpecDrafts(initialSpecs);
+  }, [initialSpecs]);
+
+  // Editable Fair Play & Disconnection Highlights (3 cards)
+  const initialHighlights = useMemo(
+    () => getRuleHighlightsFromRules(sourceRules, snapshot.settings.adminName),
+    [sourceRules, snapshot.settings.adminName],
+  );
+  const [highlightDrafts, setHighlightDrafts] = useState<RuleHighlightItem[]>(initialHighlights);
+  useEffect(() => {
+    setHighlightDrafts(initialHighlights);
+  }, [initialHighlights]);
+
+  const updateSpec = (slot: number, patch: Partial<MatchSpecItem>) => {
+    setSpecDrafts((prev) =>
+      prev.map((item) => (item.slot === slot ? { ...item, ...patch } : item)),
+    );
+  };
+
+  const updateHighlight = (slot: number, patch: Partial<RuleHighlightItem>) => {
+    setHighlightDrafts((prev) =>
+      prev.map((item) => (item.slot === slot ? { ...item, ...patch } : item)),
+    );
+  };
 
   // Add new rule form
   const [order, setOrder] = useState(rulesList.length + 1);
@@ -30,6 +70,143 @@ export function AdminRulesTab({ snapshot, busy, runAction }: AdminRulesTabProps)
 
   return (
     <div className="space-y-6">
+      {/* Editable Official Match Settings Strip (4 top cards on Rules page) */}
+      <section className="glass-panel rounded-2xl border border-[#00F0FF]/30 p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-xl font-bold text-white flex items-center gap-2">
+              <SlidersHorizontal className="h-5 w-5 text-[#00F0FF]" aria-hidden="true" />
+              Match Settings Cards (Rules Page Top Strip)
+            </h2>
+            <p className="text-xs text-slate-400">
+              Edit Match Time, Injuries, Extra Time / Penalty, and Condition cards shown on the Rules page.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              void runAction(async () => {
+                for (const item of specDrafts) {
+                  await apiTournamentRepository.saveRule({
+                    id: item.ruleId,
+                    displayOrder: item.slot,
+                    category: MATCH_SPEC_CATEGORY,
+                    title: item.label.trim() || `Setting ${item.slot}`,
+                    body: encodeMatchSpecBody(item.value || 'Off', item.sub),
+                    status: 'ENABLED',
+                  });
+                }
+                return 'Saved all 4 Match Settings cards.';
+              })
+            }
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#00F0FF] px-4 py-2 text-xs font-semibold text-[#050811] hover:bg-[#4DF5FF] disabled:opacity-50 cursor-pointer"
+          >
+            <Save className="h-3.5 w-3.5" aria-hidden="true" />
+            Save All 4 Cards
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          {specDrafts.map((item) => (
+            <div
+              key={item.slot}
+              className="rounded-xl bg-[#050811]/70 border border-white/10 p-3.5 space-y-2.5"
+            >
+              <label className="space-y-1 block">
+                <span className="text-slate-400">Label</span>
+                <input
+                  value={item.label}
+                  onChange={(e) => updateSpec(item.slot, { label: e.target.value })}
+                  className="w-full rounded-lg bg-[#0B1120] border border-white/15 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#00F0FF]"
+                />
+              </label>
+              <label className="space-y-1 block">
+                <span className="text-slate-400">Value</span>
+                <input
+                  value={item.value}
+                  onChange={(e) => updateSpec(item.slot, { value: e.target.value })}
+                  className="w-full rounded-lg bg-[#0B1120] border border-white/15 px-2.5 py-1.5 text-sm font-bold text-[#00F0FF] focus:outline-none focus:border-[#00F0FF]"
+                />
+              </label>
+              <label className="space-y-1 block">
+                <span className="text-slate-400">Subtitle</span>
+                <input
+                  value={item.sub}
+                  onChange={(e) => updateSpec(item.slot, { sub: e.target.value })}
+                  className="w-full rounded-lg bg-[#0B1120] border border-white/15 px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none focus:border-[#00F0FF]"
+                />
+              </label>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Editable Fair Play & Disconnection Highlights (3 cards on Rules page) */}
+      <section className="glass-panel rounded-2xl border border-[#F5B700]/30 p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-xl font-bold text-white flex items-center gap-2">
+              <ShieldAlert className="h-5 w-5 text-[#F5B700]" aria-hidden="true" />
+              Fair Play &amp; Disconnect Highlight Cards
+            </h2>
+            <p className="text-xs text-slate-400">
+              Edit the 3 highlight cards (supports Bangla &amp; English).
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              void runAction(async () => {
+                for (const item of highlightDrafts) {
+                  await apiTournamentRepository.saveRule({
+                    id: item.ruleId,
+                    displayOrder: item.slot,
+                    category: RULE_HIGHLIGHT_CATEGORY,
+                    title: item.title.trim() || `Highlight ${item.slot}`,
+                    body: item.body.trim() || '-',
+                    status: 'ENABLED',
+                  });
+                }
+                return 'Saved all 3 Fair Play highlight cards.';
+              })
+            }
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#F5B700] px-4 py-2 text-xs font-semibold text-[#050811] hover:bg-[#FFC933] disabled:opacity-50 cursor-pointer"
+          >
+            <Save className="h-3.5 w-3.5" aria-hidden="true" />
+            Save All 3 Highlights
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs">
+          {highlightDrafts.map((item) => (
+            <div
+              key={item.slot}
+              className="rounded-xl bg-[#050811]/70 border border-white/10 p-3.5 space-y-2.5"
+            >
+              <label className="space-y-1 block">
+                <span className="text-slate-400">Heading #{item.slot}</span>
+                <input
+                  value={item.title}
+                  onChange={(e) => updateHighlight(item.slot, { title: e.target.value })}
+                  className="w-full rounded-lg bg-[#0B1120] border border-white/15 px-2.5 py-1.5 text-sm font-semibold text-white focus:outline-none focus:border-[#F5B700]"
+                />
+              </label>
+              <label className="space-y-1 block">
+                <span className="text-slate-400">Description</span>
+                <textarea
+                  rows={3}
+                  value={item.body}
+                  onChange={(e) => updateHighlight(item.slot, { body: e.target.value })}
+                  className="w-full rounded-lg bg-[#0B1120] border border-white/15 px-2.5 py-1.5 text-xs text-slate-200 font-bengali focus:outline-none focus:border-[#F5B700]"
+                />
+              </label>
+            </div>
+          ))}
+        </div>
+      </section>
+
       {/* Add Rule Form */}
       <div className="glass-panel rounded-2xl border border-white/10 p-6 space-y-4">
         <h2 className="font-display text-xl font-bold text-white flex items-center gap-2">
