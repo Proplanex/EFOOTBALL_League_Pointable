@@ -4,9 +4,9 @@ export interface OptimizeImageOptions {
   quality?: number;
 }
 
-const DEFAULT_MAX_DIMENSION = 960;
-const DEFAULT_MAX_BYTES = 1.2 * 1024 * 1024;
-const DIRECT_PASSTHROUGH_BYTES = 350 * 1024;
+const DEFAULT_MAX_DIMENSION = 720;
+const DEFAULT_MAX_BYTES = 180 * 1024;
+const DIRECT_PASSTHROUGH_BYTES = 70 * 1024;
 
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -39,8 +39,8 @@ function approxDataUrlBytes(dataUrl: string): number {
 }
 
 /**
- * Reads an image File into a data URL, automatically resizing and compressing large
- * phone/camera photos so they stay sharp and comfortably under the database RPC limit.
+ * Reads an image File into a tightly compressed data URL (WebP/JPEG) to minimize
+ * bandwidth and storage egress while keeping portraits and crests crisp.
  */
 export async function readAndOptimizeImage(
   file: File,
@@ -52,18 +52,18 @@ export async function readAndOptimizeImage(
 
   const maxDimension = options.maxDimension ?? DEFAULT_MAX_DIMENSION;
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
-  const initialQuality = options.quality ?? 0.86;
+  const initialQuality = options.quality ?? 0.8;
 
   const originalUrl = await readFileAsDataUrl(file);
   const originalBytes = approxDataUrlBytes(originalUrl);
 
-  // Keep small files, SVGs, and animated GIFs untouched
+  // Keep tiny files, SVGs, and animated GIFs untouched
   if (
     originalBytes <= DIRECT_PASSTHROUGH_BYTES ||
     file.type === 'image/svg+xml' ||
     file.type === 'image/gif'
   ) {
-    if (originalBytes > maxBytes) {
+    if (originalBytes > maxBytes * 4) {
       throw new Error('Image is too large. Please select a smaller JPG, PNG, or WebP image.');
     }
     return originalUrl;
@@ -78,11 +78,10 @@ export async function readAndOptimizeImage(
     throw new Error('Could not process this image. Please try another file.');
   }
 
-  const hasAlphaType = file.type === 'image/png' || file.type === 'image/webp';
   let scale = Math.min(1, maxDimension / Math.max(naturalW, naturalH));
   let quality = initialQuality;
 
-  for (let attempt = 0; attempt < 6; attempt++) {
+  for (let attempt = 0; attempt < 7; attempt++) {
     const targetW = Math.max(1, Math.round(naturalW * scale));
     const targetH = Math.max(1, Math.round(naturalH * scale));
 
@@ -92,21 +91,25 @@ export async function readAndOptimizeImage(
     const ctx = canvas.getContext('2d');
     if (!ctx) {
       if (originalBytes <= maxBytes) return originalUrl;
-      throw new Error('Browser could not resize this image. Please choose a file under 1.2MB.');
+      throw new Error('Browser could not resize this image. Please choose a smaller photo.');
     }
 
     ctx.drawImage(img, 0, 0, targetW, targetH);
 
-    // Prefer WebP for transparent logos when resizing; JPEG for photos or if WebP is still large
-    const outputType = hasAlphaType && attempt < 2 ? 'image/webp' : 'image/jpeg';
-    const dataUrl = canvas.toDataURL(outputType, quality);
+    // Prefer WebP (smaller at equal quality); fall back to JPEG if still larger or unsupported
+    const webpUrl = canvas.toDataURL('image/webp', quality);
+    const jpegUrl = canvas.toDataURL('image/jpeg', quality);
+    const bestUrl =
+      webpUrl.startsWith('data:image/webp') && webpUrl.length < jpegUrl.length
+        ? webpUrl
+        : jpegUrl;
 
-    if (approxDataUrlBytes(dataUrl) <= maxBytes) {
-      return dataUrl;
+    if (approxDataUrlBytes(bestUrl) <= maxBytes) {
+      return bestUrl;
     }
 
     scale *= 0.8;
-    quality = Math.max(0.55, quality - 0.08);
+    quality = Math.max(0.5, quality - 0.07);
   }
 
   throw new Error('Image could not be compressed enough. Please choose a smaller photo.');

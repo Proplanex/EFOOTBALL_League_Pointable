@@ -1,5 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { getDhakaDateString, normalizeDhakaDate } from '../lib/dhakaTime';
+import { stripFaceFocus } from '../lib/faceFocus';
+import { uploadMediaIfDataUrl } from '../lib/mediaStorage';
 import { isReservedRuleCategory } from '../lib/rulesConfig';
 import {
   buildGroupStageFixtures,
@@ -27,6 +29,7 @@ import type {
   SaveAccountPayload,
   SaveMatchPayload,
   SaveRulePayload,
+  SnapshotTable,
   TournamentRepository,
   UpdateSettingsPayload,
   UpdateTeamPayload,
@@ -45,6 +48,30 @@ let inMemoryPortalSession: PortalSessionInfo | null = null;
 let unloadBound = false;
 let singletonClient: SupabaseClient | null = null;
 let lastAutoPromoteAttemptMs = 0;
+
+const ALL_SNAPSHOT_TABLES: SnapshotTable[] = [
+  'teams',
+  'matches',
+  'settings',
+  'rules',
+  'hall_of_fame',
+];
+
+const REALTIME_DEBOUNCE_MS = 700;
+
+interface CachedSnapshotTables {
+  teams: Team[];
+  matches: MatchRecord[];
+  settings: TournamentSnapshot['settings'];
+  allRules: RuleItem[];
+  hallOfFame: HallOfFameEntry[];
+}
+
+let cachedTables: CachedSnapshotTables | null = null;
+let inFlightRequest: {
+  tables: Set<SnapshotTable>;
+  promise: Promise<TournamentSnapshot>;
+} | null = null;
 
 function bindUnloadCleanup(): void {
   if (unloadBound || typeof window === 'undefined') return;
@@ -163,169 +190,247 @@ const DEFAULT_SETTINGS = {
 };
 
 export const supabaseTournamentRepository: TournamentRepository = {
-  async getSnapshot(): Promise<TournamentSnapshot> {
+  async getSnapshot(changedTables?: SnapshotTable[]): Promise<TournamentSnapshot> {
     const client = requireClient();
 
-    const [teamsRes, matchesRes, settingsRes, rulesRes, hofRes] = await Promise.all([
-      client.from('teams').select('*').order('club_name', { ascending: true }),
-      client
-        .from('matches')
-        .select('*')
-        .order('match_date', { ascending: true })
-        .order('match_time', { ascending: true })
-        .order('match_id', { ascending: true }),
-      client.from('settings').select('*').eq('id', 1).maybeSingle(),
-      client.from('rules').select('*').order('display_order', { ascending: true }),
-      client.from('hall_of_fame').select('*').order('id', { ascending: false }),
-    ]);
-
-    if (teamsRes.error) throw new Error(teamsRes.error.message);
-    if (matchesRes.error) throw new Error(matchesRes.error.message);
-    if (settingsRes.error) throw new Error(settingsRes.error.message);
-    if (rulesRes.error) throw new Error(rulesRes.error.message);
-    if (hofRes.error) throw new Error(hofRes.error.message);
-
-    const teams: Team[] = (teamsRes.data ?? []).map((t: Record<string, unknown>) => ({
-      teamId: String(t.team_id),
-      clubName: String(t.club_name ?? ''),
-      playerName: String(t.player_name ?? ''),
-      efootballUserId: String(t.efootball_user_id ?? ''),
-      clubInitials: String(t.club_initials ?? 'FC'),
-      clubColor: String(t.club_color ?? '#00F0FF'),
-      clubAccent: String(t.club_accent ?? '#F5B700'),
-      clubPhotoUrl: String(t.club_photo_url ?? ''),
-      playerPhotoUrl: String(t.player_photo_url ?? ''),
-      status: String(t.status ?? 'ACTIVE'),
-      ownerUserId: t.owner_user_id ? String(t.owner_user_id) : null,
-      mobileNumber: t.mobile_number ? String(t.mobile_number) : '',
-      paymentType: t.payment_type ? String(t.payment_type) : 'Free',
-      paymentRef: t.payment_ref ? String(t.payment_ref) : '',
-      groupName: t.group_name ? String(t.group_name).toUpperCase() : '',
-    }));
-
-    const matches: MatchRecord[] = (matchesRes.data ?? []).map((m: Record<string, unknown>) => ({
-      matchId: String(m.match_id),
-      stage: String(m.stage ?? 'LEAGUE') as MatchStage,
-      groupName: m.group_name ? String(m.group_name).toUpperCase() : '',
-      roundNumber: Number(m.round_number ?? 1),
-      matchDate: normalizeDhakaDate(String(m.match_date)),
-      matchTime: String(m.match_time ?? '21:00'),
-      homeTeamId: String(m.home_team_id),
-      awayTeamId: String(m.away_team_id),
-      homeScore: m.home_score === null || m.home_score === undefined ? null : Number(m.home_score),
-      awayScore: m.away_score === null || m.away_score === undefined ? null : Number(m.away_score),
-      matchStatus: String(m.match_status ?? 'Upcoming') as MatchStatus,
-      isLocked: Boolean(m.is_locked),
-      submittedBy: m.submitted_by ? String(m.submitted_by) : null,
-      submissionDate: m.submission_date ? String(m.submission_date) : null,
-      updatedBy: m.updated_by ? String(m.updated_by) : null,
-      updatedAt: m.updated_at ? String(m.updated_at) : new Date().toISOString(),
-    }));
-
-    const dhakaToday = getDhakaDateString(new Date(), 0);
-    const hasUpcomingToday = matches.some(
-      (m) => m.matchDate === dhakaToday && m.matchStatus === 'Upcoming',
+    const requested = new Set<SnapshotTable>(
+      !cachedTables || !changedTables || changedTables.length === 0
+        ? ALL_SNAPSHOT_TABLES
+        : changedTables,
     );
-    if (hasUpcomingToday && Date.now() - lastAutoPromoteAttemptMs > 15_000) {
-      try {
-        const promoted = await autoPromoteTodaysMatches(client);
-        if (promoted > 0) {
-          lastAutoPromoteAttemptMs = 0;
-          for (const m of matches) {
-            if (m.matchDate === dhakaToday && m.matchStatus === 'Upcoming') {
-              m.matchStatus = 'Live';
-            }
-          }
-        } else {
-          lastAutoPromoteAttemptMs = Date.now();
+
+    if (inFlightRequest) {
+      let covered = true;
+      for (const table of requested) {
+        if (!inFlightRequest.tables.has(table)) {
+          covered = false;
+          break;
         }
+      }
+      if (covered) {
+        return inFlightRequest.promise;
+      }
+      try {
+        await inFlightRequest.promise;
       } catch {
-        lastAutoPromoteAttemptMs = Date.now();
+        // Proceed to fetch requested tables below.
       }
     }
 
-    const s = settingsRes.data as Record<string, unknown> | null;
-    const settings = s
-      ? {
-          id: Number(s.id ?? 1),
-          tournamentName: String(s.tournament_name ?? DEFAULT_SETTINGS.tournamentName),
-          seasonLabel: String(s.season_label ?? DEFAULT_SETTINGS.seasonLabel),
-          tournamentFormat:
-            String(s.tournament_format ?? 'KNOCKOUT') === 'GROUP_KNOCKOUT'
-              ? 'WORLD_CUP_GROUPS'
-              : 'DOUBLE_ROUND_ROBIN',
-          championMode: String(s.tournament_format ?? 'KNOCKOUT') as ChampionMode,
-          tournamentStatus: String(s.tournament_status ?? 'ACTIVE') as TournamentStatus,
-          finalMatchId: s.final_match_id ? String(s.final_match_id) : null,
-          registrationOpensAt: String(s.registration_opens_at ?? DEFAULT_SETTINGS.registrationOpensAt),
-          giftNote: String(s.gift_note ?? DEFAULT_SETTINGS.giftNote),
-          adminName: String(s.admin_name ?? DEFAULT_SETTINGS.adminName),
-          startDate: s.start_date ? normalizeDhakaDate(String(s.start_date)) : null,
-          regActive: typeof s.reg_active === 'boolean' ? s.reg_active : undefined,
-          regSeasonTitle: s.reg_season_title ? String(s.reg_season_title) : String(s.season_label ?? 'Season 2'),
-          regStart: s.reg_start ? String(s.reg_start) : null,
-          regEnd: s.reg_end ? String(s.reg_end) : null,
-          groupCount: s.group_count === 4 || s.group_count === 8 ? Number(s.group_count) : 2,
-          advancePerGroup: s.advance_per_group === 1 ? 1 : 2,
-          heroDescription: typeof s.hero_description === 'string' ? s.hero_description : '',
+    const tablesToFetch = new Set<SnapshotTable>(
+      !cachedTables ? ALL_SNAPSHOT_TABLES : requested,
+    );
+    const shouldFetch = (table: SnapshotTable) => !cachedTables || tablesToFetch.has(table);
+
+    const requestPromise = (async (): Promise<TournamentSnapshot> => {
+      const [teamsRes, matchesRes, settingsRes, rulesRes, hofRes] = await Promise.all([
+        shouldFetch('teams')
+          ? client.from('teams').select('*').order('club_name', { ascending: true })
+          : Promise.resolve(null),
+        shouldFetch('matches')
+          ? client
+              .from('matches')
+              .select('*')
+              .order('match_date', { ascending: true })
+              .order('match_time', { ascending: true })
+              .order('match_id', { ascending: true })
+          : Promise.resolve(null),
+        shouldFetch('settings')
+          ? client.from('settings').select('*').eq('id', 1).maybeSingle()
+          : Promise.resolve(null),
+        shouldFetch('rules')
+          ? client.from('rules').select('*').order('display_order', { ascending: true })
+          : Promise.resolve(null),
+        shouldFetch('hall_of_fame')
+          ? client.from('hall_of_fame').select('*').order('id', { ascending: false })
+          : Promise.resolve(null),
+      ]);
+
+      if (teamsRes?.error) throw new Error(teamsRes.error.message);
+      if (matchesRes?.error) throw new Error(matchesRes.error.message);
+      if (settingsRes?.error) throw new Error(settingsRes.error.message);
+      if (rulesRes?.error) throw new Error(rulesRes.error.message);
+      if (hofRes?.error) throw new Error(hofRes.error.message);
+
+      const prev = cachedTables;
+
+      const teams: Team[] = teamsRes
+        ? (teamsRes.data ?? []).map((t: Record<string, unknown>) => ({
+            teamId: String(t.team_id),
+            clubName: String(t.club_name ?? ''),
+            playerName: String(t.player_name ?? ''),
+            efootballUserId: String(t.efootball_user_id ?? ''),
+            clubInitials: String(t.club_initials ?? 'FC'),
+            clubColor: String(t.club_color ?? '#00F0FF'),
+            clubAccent: String(t.club_accent ?? '#F5B700'),
+            clubPhotoUrl: String(t.club_photo_url ?? ''),
+            playerPhotoUrl: String(t.player_photo_url ?? ''),
+            status: String(t.status ?? 'ACTIVE'),
+            ownerUserId: t.owner_user_id ? String(t.owner_user_id) : null,
+            mobileNumber: t.mobile_number ? String(t.mobile_number) : '',
+            paymentType: t.payment_type ? String(t.payment_type) : 'Free',
+            paymentRef: t.payment_ref ? String(t.payment_ref) : '',
+            groupName: t.group_name ? String(t.group_name).toUpperCase() : '',
+          }))
+        : (prev?.teams ?? []);
+
+      const dhakaToday = getDhakaDateString(new Date(), 0);
+
+      let matches: MatchRecord[];
+      if (matchesRes) {
+        matches = (matchesRes.data ?? []).map((m: Record<string, unknown>) => ({
+          matchId: String(m.match_id),
+          stage: String(m.stage ?? 'LEAGUE') as MatchStage,
+          groupName: m.group_name ? String(m.group_name).toUpperCase() : '',
+          roundNumber: Number(m.round_number ?? 1),
+          matchDate: normalizeDhakaDate(String(m.match_date)),
+          matchTime: String(m.match_time ?? '21:00'),
+          homeTeamId: String(m.home_team_id),
+          awayTeamId: String(m.away_team_id),
+          homeScore:
+            m.home_score === null || m.home_score === undefined ? null : Number(m.home_score),
+          awayScore:
+            m.away_score === null || m.away_score === undefined ? null : Number(m.away_score),
+          matchStatus: String(m.match_status ?? 'Upcoming') as MatchStatus,
+          isLocked: Boolean(m.is_locked),
+          submittedBy: m.submitted_by ? String(m.submitted_by) : null,
+          submissionDate: m.submission_date ? String(m.submission_date) : null,
+          updatedBy: m.updated_by ? String(m.updated_by) : null,
+          updatedAt: m.updated_at ? String(m.updated_at) : new Date().toISOString(),
+        }));
+
+        const hasUpcomingToday = matches.some(
+          (m) => m.matchDate === dhakaToday && m.matchStatus === 'Upcoming',
+        );
+        if (hasUpcomingToday && Date.now() - lastAutoPromoteAttemptMs > 15_000) {
+          try {
+            const promoted = await autoPromoteTodaysMatches(client);
+            if (promoted > 0) {
+              lastAutoPromoteAttemptMs = 0;
+              for (const m of matches) {
+                if (m.matchDate === dhakaToday && m.matchStatus === 'Upcoming') {
+                  m.matchStatus = 'Live';
+                }
+              }
+            } else {
+              lastAutoPromoteAttemptMs = Date.now();
+            }
+          } catch {
+            lastAutoPromoteAttemptMs = Date.now();
+          }
         }
-      : DEFAULT_SETTINGS;
+      } else {
+        matches = prev?.matches ?? [];
+      }
 
-    const allRules: RuleItem[] = (rulesRes.data ?? []).map((r: Record<string, unknown>) => ({
-      id: Number(r.id),
-      displayOrder: Number(r.display_order ?? 1),
-      category: String(r.category ?? 'General'),
-      title: String(r.title ?? ''),
-      body: String(r.body ?? ''),
-      status: String(r.status ?? 'ENABLED'),
-    }));
-    const rules = allRules.filter(
-      (r) => r.status !== 'DISABLED' && !isReservedRuleCategory(r.category),
-    );
+      const settings: TournamentSnapshot['settings'] = settingsRes
+        ? (() => {
+            const s = settingsRes.data as Record<string, unknown> | null;
+            return s
+              ? {
+                  id: Number(s.id ?? 1),
+                  tournamentName: String(s.tournament_name ?? DEFAULT_SETTINGS.tournamentName),
+                  seasonLabel: String(s.season_label ?? DEFAULT_SETTINGS.seasonLabel),
+                  tournamentFormat:
+                    String(s.tournament_format ?? 'KNOCKOUT') === 'GROUP_KNOCKOUT'
+                      ? 'WORLD_CUP_GROUPS'
+                      : 'DOUBLE_ROUND_ROBIN',
+                  championMode: String(s.tournament_format ?? 'KNOCKOUT') as ChampionMode,
+                  tournamentStatus: String(s.tournament_status ?? 'ACTIVE') as TournamentStatus,
+                  finalMatchId: s.final_match_id ? String(s.final_match_id) : null,
+                  registrationOpensAt: String(
+                    s.registration_opens_at ?? DEFAULT_SETTINGS.registrationOpensAt,
+                  ),
+                  giftNote: String(s.gift_note ?? DEFAULT_SETTINGS.giftNote),
+                  adminName: String(s.admin_name ?? DEFAULT_SETTINGS.adminName),
+                  startDate: s.start_date ? normalizeDhakaDate(String(s.start_date)) : null,
+                  regActive: typeof s.reg_active === 'boolean' ? s.reg_active : undefined,
+                  regSeasonTitle: s.reg_season_title
+                    ? String(s.reg_season_title)
+                    : String(s.season_label ?? 'Season 2'),
+                  regStart: s.reg_start ? String(s.reg_start) : null,
+                  regEnd: s.reg_end ? String(s.reg_end) : null,
+                  groupCount: s.group_count === 4 || s.group_count === 8 ? Number(s.group_count) : 2,
+                  advancePerGroup: s.advance_per_group === 1 ? 1 : 2,
+                  heroDescription: typeof s.hero_description === 'string' ? s.hero_description : '',
+                }
+              : DEFAULT_SETTINGS;
+          })()
+        : (prev?.settings ?? DEFAULT_SETTINGS);
 
-    const hallOfFame: HallOfFameEntry[] = (hofRes.data ?? []).map((h: Record<string, unknown>) => ({
-      id: Number(h.id),
-      seasonLabel: String(h.season_label ?? ''),
-      clubName: String(h.club_name ?? ''),
-      playerName: String(h.player_name ?? ''),
-      runnerUpClub: String(h.runner_up_club ?? ''),
-      runnerUpPlayer: String(h.runner_up_player ?? ''),
-      photoUrl: String(h.photo_url ?? ''),
-      clubPhotoUrl: String(h.club_photo_url ?? ''),
-      runnerUpPhotoUrl: String(h.runner_up_photo_url ?? ''),
-      runnerUpClubPhotoUrl: String(h.runner_up_club_photo_url ?? ''),
-      scoreline: String(h.scoreline ?? ''),
-      notes: String(h.notes ?? ''),
-    }));
+      const allRules: RuleItem[] = rulesRes
+        ? (rulesRes.data ?? []).map((r: Record<string, unknown>) => ({
+            id: Number(r.id),
+            displayOrder: Number(r.display_order ?? 1),
+            category: String(r.category ?? 'General'),
+            title: String(r.title ?? ''),
+            body: String(r.body ?? ''),
+            status: String(r.status ?? 'ENABLED'),
+          }))
+        : (prev?.allRules ?? []);
 
-    const standings = computeStandings(teams, matches);
-    const completed = matches.filter((m) => m.matchStatus === 'Completed');
-    const totalGoals = completed.reduce(
-      (sum, m) => sum + (m.homeScore ?? 0) + (m.awayScore ?? 0),
-      0,
-    );
-    const liveCount = matches.filter((m) => m.matchStatus === 'Live').length;
+      const hallOfFame: HallOfFameEntry[] = hofRes
+        ? (hofRes.data ?? []).map((h: Record<string, unknown>) => ({
+            id: Number(h.id),
+            seasonLabel: String(h.season_label ?? ''),
+            clubName: String(h.club_name ?? ''),
+            playerName: String(h.player_name ?? ''),
+            runnerUpClub: String(h.runner_up_club ?? ''),
+            runnerUpPlayer: String(h.runner_up_player ?? ''),
+            photoUrl: String(h.photo_url ?? ''),
+            clubPhotoUrl: String(h.club_photo_url ?? ''),
+            runnerUpPhotoUrl: String(h.runner_up_photo_url ?? ''),
+            runnerUpClubPhotoUrl: String(h.runner_up_club_photo_url ?? ''),
+            scoreline: String(h.scoreline ?? ''),
+            notes: String(h.notes ?? ''),
+          }))
+        : (prev?.hallOfFame ?? []);
 
-    return {
-      dhakaToday,
-      dhakaTomorrow: getDhakaDateString(new Date(), 1),
-      dhakaYesterday: getDhakaDateString(new Date(), -1),
-      settings,
-      teams,
-      matches,
-      standings,
-      rules,
-      allRules,
-      hallOfFame,
-      kpis: {
-        totalTeams: teams.length,
-        totalMatches: matches.length,
-        matchesPlayed: completed.length,
-        totalGoals,
-        liveCount,
-        leader: standings[0] ?? null,
-      },
-    };
+      cachedTables = { teams, matches, settings, allRules, hallOfFame };
+
+      const rules = allRules.filter(
+        (r) => r.status !== 'DISABLED' && !isReservedRuleCategory(r.category),
+      );
+      const standings = computeStandings(teams, matches);
+      const completed = matches.filter((m) => m.matchStatus === 'Completed');
+      const totalGoals = completed.reduce(
+        (sum, m) => sum + (m.homeScore ?? 0) + (m.awayScore ?? 0),
+        0,
+      );
+      const liveCount = matches.filter((m) => m.matchStatus === 'Live').length;
+
+      return {
+        dhakaToday,
+        dhakaTomorrow: getDhakaDateString(new Date(), 1),
+        dhakaYesterday: getDhakaDateString(new Date(), -1),
+        settings,
+        teams,
+        matches,
+        standings,
+        rules,
+        allRules,
+        hallOfFame,
+        kpis: {
+          totalTeams: teams.length,
+          totalMatches: matches.length,
+          matchesPlayed: completed.length,
+          totalGoals,
+          liveCount,
+          leader: standings[0] ?? null,
+        },
+      };
+    })();
+
+    const currentEntry = { tables: tablesToFetch, promise: requestPromise };
+    inFlightRequest = currentEntry;
+
+    try {
+      return await requestPromise;
+    } finally {
+      if (inFlightRequest === currentEntry) {
+        inFlightRequest = null;
+      }
+    }
   },
 
   async getProfile(): Promise<UserProfile> {
@@ -373,13 +478,18 @@ export const supabaseTournamentRepository: TournamentRepository = {
     const { data: userData } = await client.auth.getUser();
     if (!userData.user) throw new Error('Please sign in first.');
 
+    const [clubPhotoUrl, playerPhotoUrl] = await Promise.all([
+      uploadMediaIfDataUrl(client, payload.clubPhotoUrl, 'clubs'),
+      uploadMediaIfDataUrl(client, payload.playerPhotoUrl, 'players'),
+    ]);
+
     if (payload.mode === 'claim' && payload.teamId) {
       const { error } = await client
         .from('teams')
         .update({
           efootball_user_id: payload.efootballUserId ?? '',
-          club_photo_url: payload.clubPhotoUrl ?? '',
-          player_photo_url: payload.playerPhotoUrl ?? '',
+          club_photo_url: clubPhotoUrl ?? '',
+          player_photo_url: playerPhotoUrl ?? '',
         })
         .eq('team_id', payload.teamId);
       if (error) {
@@ -409,8 +519,8 @@ export const supabaseTournamentRepository: TournamentRepository = {
         club_initials: initials,
         club_color: payload.clubColor ?? '#00F0FF',
         club_accent: '#F5B700',
-        club_photo_url: payload.clubPhotoUrl ?? '',
-        player_photo_url: payload.playerPhotoUrl ?? '',
+        club_photo_url: clubPhotoUrl ?? '',
+        player_photo_url: playerPhotoUrl ?? '',
         status: 'ACTIVE',
         owner_user_id: userData.user.id,
       });
@@ -422,6 +532,10 @@ export const supabaseTournamentRepository: TournamentRepository = {
     payload: RegisterTeamPayload,
   ): Promise<{ teamId: string; accountId: string }> {
     const client = requireClient();
+    const [clubPhotoUrl, playerPhotoUrl] = await Promise.all([
+      uploadMediaIfDataUrl(client, payload.clubPhotoUrl, 'clubs'),
+      uploadMediaIfDataUrl(client, payload.playerPhotoUrl, 'players'),
+    ]);
     const { data, error } = await client.rpc('rpc_public_register_team', {
       p_player_name: payload.playerName,
       p_club_name: payload.clubName,
@@ -430,8 +544,8 @@ export const supabaseTournamentRepository: TournamentRepository = {
       p_mobile_number: payload.mobileNumber,
       p_payment_type: payload.paymentType,
       p_payment_ref: payload.paymentRef,
-      p_club_photo_url: payload.clubPhotoUrl,
-      p_player_photo_url: payload.playerPhotoUrl,
+      p_club_photo_url: clubPhotoUrl ?? '',
+      p_player_photo_url: playerPhotoUrl ?? '',
     });
     if (error) throw formatRpcError(error, 'rpc_public_register_team');
     const row = data as { team_id: string; account_id: string };
@@ -467,6 +581,10 @@ export const supabaseTournamentRepository: TournamentRepository = {
   ): Promise<{ teamId: string; accountId: string }> {
     const client = requireClient();
     const token = requireAdminToken();
+    const [clubPhotoUrl, playerPhotoUrl] = await Promise.all([
+      uploadMediaIfDataUrl(client, payload.clubPhotoUrl, 'clubs'),
+      uploadMediaIfDataUrl(client, payload.playerPhotoUrl, 'players'),
+    ]);
     const { data, error } = await client.rpc('rpc_admin_register_team', {
       p_token: token,
       p_player_name: payload.playerName,
@@ -476,8 +594,8 @@ export const supabaseTournamentRepository: TournamentRepository = {
       p_mobile_number: payload.mobileNumber,
       p_payment_type: payload.paymentType,
       p_payment_ref: payload.paymentRef,
-      p_club_photo_url: payload.clubPhotoUrl,
-      p_player_photo_url: payload.playerPhotoUrl,
+      p_club_photo_url: clubPhotoUrl ?? '',
+      p_player_photo_url: playerPhotoUrl ?? '',
       p_club_color: payload.clubColor ?? '#00F0FF',
     });
     if (error) throw formatRpcError(error, 'rpc_admin_register_team');
@@ -488,6 +606,10 @@ export const supabaseTournamentRepository: TournamentRepository = {
   async adminUpdateTeam(payload: UpdateTeamPayload): Promise<void> {
     const client = requireClient();
     const token = requireAdminToken();
+    const [clubPhotoUrl, playerPhotoUrl] = await Promise.all([
+      uploadMediaIfDataUrl(client, payload.clubPhotoUrl, 'clubs'),
+      uploadMediaIfDataUrl(client, payload.playerPhotoUrl, 'players'),
+    ]);
     const { error } = await client.rpc('rpc_admin_update_team', {
       p_token: token,
       p_team_id: payload.teamId,
@@ -497,10 +619,8 @@ export const supabaseTournamentRepository: TournamentRepository = {
       p_payment_type: payload.paymentType ?? null,
       p_payment_ref: payload.paymentRef ?? null,
       p_club_color: payload.clubColor ?? null,
-      p_club_photo_url:
-        payload.clubPhotoUrl === undefined ? null : payload.clubPhotoUrl,
-      p_player_photo_url:
-        payload.playerPhotoUrl === undefined ? null : payload.playerPhotoUrl,
+      p_club_photo_url: clubPhotoUrl === undefined ? null : clubPhotoUrl,
+      p_player_photo_url: playerPhotoUrl === undefined ? null : playerPhotoUrl,
       p_team_status: payload.teamStatus ?? null,
     });
 
@@ -509,8 +629,7 @@ export const supabaseTournamentRepository: TournamentRepository = {
     // If migration 010 isn't applied yet, gracefully fall back to rpc_admin_save_account
     // for teams that already have a linked portal account (supports photo upload/replace).
     if (error.code === 'PGRST202' || (error.message ?? '').includes('rpc_admin_update_team')) {
-      const clearingPhoto =
-        payload.clubPhotoUrl === '' || payload.playerPhotoUrl === '';
+      const clearingPhoto = clubPhotoUrl === '' || playerPhotoUrl === '';
       if (clearingPhoto) {
         throw formatRpcError(error, 'rpc_admin_update_team');
       }
@@ -533,8 +652,8 @@ export const supabaseTournamentRepository: TournamentRepository = {
         p_mobile_number: payload.mobileNumber ?? null,
         p_payment_type: payload.paymentType ?? null,
         p_payment_ref: payload.paymentRef ?? null,
-        p_club_photo_url: payload.clubPhotoUrl ?? null,
-        p_player_photo_url: payload.playerPhotoUrl ?? null,
+        p_club_photo_url: clubPhotoUrl ?? null,
+        p_player_photo_url: playerPhotoUrl ?? null,
         p_team_status: payload.teamStatus ?? null,
       });
       if (saveErr) throw formatRpcError(saveErr, 'rpc_admin_save_account');
@@ -547,6 +666,10 @@ export const supabaseTournamentRepository: TournamentRepository = {
   async savePortalAccount(payload: SaveAccountPayload): Promise<void> {
     const client = requireClient();
     const token = requireAdminToken();
+    const [clubPhotoUrl, playerPhotoUrl] = await Promise.all([
+      uploadMediaIfDataUrl(client, payload.clubPhotoUrl, 'clubs'),
+      uploadMediaIfDataUrl(client, payload.playerPhotoUrl, 'players'),
+    ]);
     const { error } = await client.rpc('rpc_admin_save_account', {
       p_token: token,
       p_account_id: payload.accountId,
@@ -559,8 +682,8 @@ export const supabaseTournamentRepository: TournamentRepository = {
       p_mobile_number: payload.mobileNumber ?? null,
       p_payment_type: payload.paymentType ?? null,
       p_payment_ref: payload.paymentRef ?? null,
-      p_club_photo_url: payload.clubPhotoUrl ?? null,
-      p_player_photo_url: payload.playerPhotoUrl ?? null,
+      p_club_photo_url: clubPhotoUrl ?? null,
+      p_player_photo_url: playerPhotoUrl ?? null,
       p_team_status: payload.teamStatus ?? null,
     });
     if (error) throw formatRpcError(error, 'rpc_admin_save_account');
@@ -725,7 +848,7 @@ export const supabaseTournamentRepository: TournamentRepository = {
     }> = [];
 
     if (isGroupMode) {
-      const snap = await this.getSnapshot();
+      const snap = await this.getSnapshot(['teams', 'settings']);
       const groupCount = payload.groupCount ?? snap.settings.groupCount ?? 2;
       const generated = buildGroupStageFixtures(
         snap.teams,
@@ -885,7 +1008,7 @@ export const supabaseTournamentRepository: TournamentRepository = {
       return;
     }
 
-    const snap = await this.getSnapshot();
+    const snap = await this.getSnapshot(['teams', 'matches']);
     if (snap.standings.length < 4) {
       throw new Error('At least 4 teams are required for semi-finals.');
     }
@@ -1117,6 +1240,12 @@ export const supabaseTournamentRepository: TournamentRepository = {
 
   async addHallOfFame(payload): Promise<void> {
     const client = requireClient();
+    const [photoUrl, clubPhotoUrl, runnerUpPhotoUrl, runnerUpClubPhotoUrl] = await Promise.all([
+      uploadMediaIfDataUrl(client, payload.photoUrl, 'hof'),
+      uploadMediaIfDataUrl(client, payload.clubPhotoUrl, 'hof'),
+      uploadMediaIfDataUrl(client, payload.runnerUpPhotoUrl, 'hof'),
+      uploadMediaIfDataUrl(client, payload.runnerUpClubPhotoUrl, 'hof'),
+    ]);
     const portal = getInMemoryPortalSession();
     if (portal && portal.role === 'ADMIN' && inMemoryPortalToken) {
       const { error } = await client.rpc('rpc_admin_archive_champion', {
@@ -1126,10 +1255,10 @@ export const supabaseTournamentRepository: TournamentRepository = {
         p_player_name: payload.playerName,
         p_runner_up_club: payload.runnerUpClub ?? '',
         p_runner_up_player: payload.runnerUpPlayer ?? '',
-        p_photo_url: payload.photoUrl ?? '',
-        p_club_photo_url: payload.clubPhotoUrl ?? '',
-        p_runner_up_photo_url: payload.runnerUpPhotoUrl ?? '',
-        p_runner_up_club_photo_url: payload.runnerUpClubPhotoUrl ?? '',
+        p_photo_url: photoUrl ?? '',
+        p_club_photo_url: clubPhotoUrl ?? '',
+        p_runner_up_photo_url: runnerUpPhotoUrl ?? '',
+        p_runner_up_club_photo_url: runnerUpClubPhotoUrl ?? '',
         p_scoreline: payload.scoreline ?? '',
         p_notes: payload.notes ?? '',
       });
@@ -1143,10 +1272,10 @@ export const supabaseTournamentRepository: TournamentRepository = {
       player_name: payload.playerName,
       runner_up_club: payload.runnerUpClub ?? '',
       runner_up_player: payload.runnerUpPlayer ?? '',
-      photo_url: payload.photoUrl ?? '',
-      club_photo_url: payload.clubPhotoUrl ?? '',
-      runner_up_photo_url: payload.runnerUpPhotoUrl ?? '',
-      runner_up_club_photo_url: payload.runnerUpClubPhotoUrl ?? '',
+      photo_url: photoUrl ?? '',
+      club_photo_url: clubPhotoUrl ?? '',
+      runner_up_photo_url: runnerUpPhotoUrl ?? '',
+      runner_up_club_photo_url: runnerUpClubPhotoUrl ?? '',
       scoreline: payload.scoreline ?? '',
       notes: payload.notes ?? '',
     });
@@ -1156,6 +1285,12 @@ export const supabaseTournamentRepository: TournamentRepository = {
   async updateHallOfFame(id, payload): Promise<void> {
     const client = requireClient();
     const token = requireAdminToken();
+    const [photoUrl, clubPhotoUrl, runnerUpPhotoUrl, runnerUpClubPhotoUrl] = await Promise.all([
+      uploadMediaIfDataUrl(client, payload.photoUrl, 'hof'),
+      uploadMediaIfDataUrl(client, payload.clubPhotoUrl, 'hof'),
+      uploadMediaIfDataUrl(client, payload.runnerUpPhotoUrl, 'hof'),
+      uploadMediaIfDataUrl(client, payload.runnerUpClubPhotoUrl, 'hof'),
+    ]);
     const { error } = await client.rpc('rpc_admin_update_hall_of_fame', {
       p_token: token,
       p_id: id,
@@ -1164,12 +1299,11 @@ export const supabaseTournamentRepository: TournamentRepository = {
       p_player_name: payload.playerName ?? null,
       p_runner_up_club: payload.runnerUpClub ?? null,
       p_runner_up_player: payload.runnerUpPlayer ?? null,
-      p_photo_url: payload.photoUrl === undefined ? null : payload.photoUrl,
-      p_club_photo_url: payload.clubPhotoUrl === undefined ? null : payload.clubPhotoUrl,
-      p_runner_up_photo_url:
-        payload.runnerUpPhotoUrl === undefined ? null : payload.runnerUpPhotoUrl,
+      p_photo_url: photoUrl === undefined ? null : photoUrl,
+      p_club_photo_url: clubPhotoUrl === undefined ? null : clubPhotoUrl,
+      p_runner_up_photo_url: runnerUpPhotoUrl === undefined ? null : runnerUpPhotoUrl,
       p_runner_up_club_photo_url:
-        payload.runnerUpClubPhotoUrl === undefined ? null : payload.runnerUpClubPhotoUrl,
+        runnerUpClubPhotoUrl === undefined ? null : runnerUpClubPhotoUrl,
       p_scoreline: payload.scoreline ?? null,
       p_notes: payload.notes ?? null,
     });
@@ -1207,20 +1341,53 @@ export const supabaseTournamentRepository: TournamentRepository = {
     };
   },
 
-  subscribe(onUpdate: () => void): () => void {
+  subscribe(onUpdate: (changedTables?: SnapshotTable[]) => void): () => void {
     const client = getSupabaseClient();
     if (!client) return () => {};
 
+    const pendingTables = new Set<SnapshotTable>();
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleTable = (table: SnapshotTable) => {
+      pendingTables.add(table);
+      if (debounceTimer !== null) {
+        clearTimeout(debounceTimer);
+      }
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null;
+        const batch = Array.from(pendingTables);
+        pendingTables.clear();
+        if (batch.length > 0) {
+          onUpdate(batch);
+        }
+      }, REALTIME_DEBOUNCE_MS);
+    };
+
     const channel = client
       .channel('pitchpulse-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'matches' }, () => onUpdate())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'teams' }, () => onUpdate())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'settings' }, () => onUpdate())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'rules' }, () => onUpdate())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'hall_of_fame' }, () => onUpdate())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'matches' }, () =>
+        scheduleTable('matches'),
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'teams' }, () =>
+        scheduleTable('teams'),
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'settings' }, () =>
+        scheduleTable('settings'),
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'rules' }, () =>
+        scheduleTable('rules'),
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'hall_of_fame' }, () =>
+        scheduleTable('hall_of_fame'),
+      )
       .subscribe();
 
     return () => {
+      if (debounceTimer !== null) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
+      }
+      pendingTables.clear();
       void client.removeChannel(channel);
     };
   },
@@ -1356,3 +1523,157 @@ export async function rpcAdminSetMatchResult(
   });
   if (error) throw new Error(error.message);
 }
+
+function isInlineDataImage(url: string | undefined): boolean {
+  if (!url) return false;
+  return stripFaceFocus(url.trim()).startsWith('data:image/');
+}
+
+export interface InlinePhotoCounts {
+  teamPhotos: number;
+  hofPhotos: number;
+  total: number;
+}
+
+export function countInlineBase64Photos(snapshot: TournamentSnapshot): InlinePhotoCounts {
+  let teamPhotos = 0;
+  for (const t of snapshot.teams) {
+    if (isInlineDataImage(t.clubPhotoUrl)) teamPhotos += 1;
+    if (isInlineDataImage(t.playerPhotoUrl)) teamPhotos += 1;
+  }
+
+  let hofPhotos = 0;
+  for (const h of snapshot.hallOfFame) {
+    if (isInlineDataImage(h.photoUrl)) hofPhotos += 1;
+    if (isInlineDataImage(h.clubPhotoUrl)) hofPhotos += 1;
+    if (isInlineDataImage(h.runnerUpPhotoUrl)) hofPhotos += 1;
+    if (isInlineDataImage(h.runnerUpClubPhotoUrl)) hofPhotos += 1;
+  }
+
+  return { teamPhotos, hofPhotos, total: teamPhotos + hofPhotos };
+}
+
+export interface PhotoMigrationResult {
+  migratedPhotos: number;
+  updatedTeams: number;
+  updatedHofEntries: number;
+  failedItems: string[];
+}
+
+export async function migrateInlinePhotosToStorage(
+  snapshot: TournamentSnapshot,
+  onProgress?: (done: number, total: number) => void,
+): Promise<PhotoMigrationResult> {
+  const client = requireClient();
+  requireAdminToken();
+
+  const counts = countInlineBase64Photos(snapshot);
+  if (counts.total === 0) {
+    return { migratedPhotos: 0, updatedTeams: 0, updatedHofEntries: 0, failedItems: [] };
+  }
+
+  let done = 0;
+  let migratedPhotos = 0;
+  let updatedTeams = 0;
+  let updatedHofEntries = 0;
+  const failedItems: string[] = [];
+
+  const uploadOrThrowIfNotConfigured = async (
+    url: string,
+    folder: 'players' | 'clubs' | 'hof',
+  ): Promise<string> => {
+    const uploaded = await uploadMediaIfDataUrl(client, url, folder, { throwOnError: true });
+    if (!uploaded || isInlineDataImage(uploaded)) {
+      throw new Error('Upload to pitchpulse-media did not return a Storage URL.');
+    }
+    return uploaded;
+  };
+
+  for (const team of snapshot.teams) {
+    const needClub = isInlineDataImage(team.clubPhotoUrl);
+    const needPlayer = isInlineDataImage(team.playerPhotoUrl);
+    if (!needClub && !needPlayer) continue;
+
+    let nextClub: string | undefined;
+    let nextPlayer: string | undefined;
+
+    if (needClub) {
+      nextClub = await uploadOrThrowIfNotConfigured(team.clubPhotoUrl, 'clubs');
+      done += 1;
+      onProgress?.(done, counts.total);
+    }
+    if (needPlayer) {
+      nextPlayer = await uploadOrThrowIfNotConfigured(team.playerPhotoUrl, 'players');
+      done += 1;
+      onProgress?.(done, counts.total);
+    }
+
+    try {
+      await supabaseTournamentRepository.adminUpdateTeam({
+        teamId: team.teamId,
+        clubPhotoUrl: nextClub,
+        playerPhotoUrl: nextPlayer,
+      });
+      updatedTeams += 1;
+      migratedPhotos += (nextClub ? 1 : 0) + (nextPlayer ? 1 : 0);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Update failed';
+      failedItems.push(`${team.clubName} (${msg})`);
+    }
+  }
+
+  for (const hof of snapshot.hallOfFame) {
+    const needPhoto = isInlineDataImage(hof.photoUrl);
+    const needClub = isInlineDataImage(hof.clubPhotoUrl);
+    const needRunner = isInlineDataImage(hof.runnerUpPhotoUrl);
+    const needRunnerClub = isInlineDataImage(hof.runnerUpClubPhotoUrl);
+    if (!needPhoto && !needClub && !needRunner && !needRunnerClub) continue;
+
+    let nextPhoto: string | undefined;
+    let nextClub: string | undefined;
+    let nextRunner: string | undefined;
+    let nextRunnerClub: string | undefined;
+
+    if (needPhoto && hof.photoUrl) {
+      nextPhoto = await uploadOrThrowIfNotConfigured(hof.photoUrl, 'hof');
+      done += 1;
+      onProgress?.(done, counts.total);
+    }
+    if (needClub && hof.clubPhotoUrl) {
+      nextClub = await uploadOrThrowIfNotConfigured(hof.clubPhotoUrl, 'hof');
+      done += 1;
+      onProgress?.(done, counts.total);
+    }
+    if (needRunner && hof.runnerUpPhotoUrl) {
+      nextRunner = await uploadOrThrowIfNotConfigured(hof.runnerUpPhotoUrl, 'hof');
+      done += 1;
+      onProgress?.(done, counts.total);
+    }
+    if (needRunnerClub && hof.runnerUpClubPhotoUrl) {
+      nextRunnerClub = await uploadOrThrowIfNotConfigured(hof.runnerUpClubPhotoUrl, 'hof');
+      done += 1;
+      onProgress?.(done, counts.total);
+    }
+
+    try {
+      await supabaseTournamentRepository.updateHallOfFame(hof.id, {
+        photoUrl: nextPhoto,
+        clubPhotoUrl: nextClub,
+        runnerUpPhotoUrl: nextRunner,
+        runnerUpClubPhotoUrl: nextRunnerClub,
+      });
+      updatedHofEntries += 1;
+      migratedPhotos +=
+        (nextPhoto ? 1 : 0) +
+        (nextClub ? 1 : 0) +
+        (nextRunner ? 1 : 0) +
+        (nextRunnerClub ? 1 : 0);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Update failed';
+      failedItems.push(`Hall of Fame ${hof.seasonLabel} (${msg})`);
+    }
+  }
+
+  return { migratedPhotos, updatedTeams, updatedHofEntries, failedItems };
+}
+

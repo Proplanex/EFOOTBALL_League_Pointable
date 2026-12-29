@@ -15,6 +15,13 @@ import type {
   UserProfile,
 } from '../types/tournament';
 
+export type SnapshotTable =
+  | 'teams'
+  | 'matches'
+  | 'settings'
+  | 'rules'
+  | 'hall_of_fame';
+
 export interface LinkTeamPayload {
   mode: 'claim' | 'create';
   teamId?: string;
@@ -152,7 +159,7 @@ export interface ResetSeasonResult {
 }
 
 export interface TournamentRepository {
-  getSnapshot(): Promise<TournamentSnapshot>;
+  getSnapshot(changedTables?: SnapshotTable[]): Promise<TournamentSnapshot>;
   getProfile(): Promise<UserProfile>;
   linkTeam(payload: LinkTeamPayload): Promise<void>;
   registerPublicTeam(payload: RegisterTeamPayload): Promise<{ teamId: string; accountId: string }>;
@@ -177,7 +184,7 @@ export interface TournamentRepository {
   updateHallOfFame(id: number, payload: Partial<HallOfFamePayload>): Promise<void>;
   deleteHallOfFame(id: number): Promise<void>;
   resetSeason(payload: ResetSeasonPayload): Promise<ResetSeasonResult>;
-  subscribe(onUpdate: () => void): () => void;
+  subscribe(onUpdate: (changedTables?: SnapshotTable[]) => void): () => void;
 }
 
 async function parseError(res: Response, fallback: string): Promise<string> {
@@ -341,12 +348,14 @@ const expressCloudSqlRepository: TournamentRepository = {
     throw new Error('Season reset requires Supabase backend (migration 007).');
   },
 
-  subscribe(onUpdate: () => void): () => void {
+  subscribe(onUpdate: (changedTables?: SnapshotTable[]) => void): () => void {
     const source = new EventSource('/api/events');
-    const handler = () => onUpdate();
-    source.addEventListener('matches_updated', handler);
-    source.addEventListener('teams_updated', handler);
-    source.addEventListener('settings_updated', handler);
+    const onMatches = () => onUpdate(['matches']);
+    const onTeams = () => onUpdate(['teams']);
+    const onSettings = () => onUpdate(['settings']);
+    source.addEventListener('matches_updated', onMatches);
+    source.addEventListener('teams_updated', onTeams);
+    source.addEventListener('settings_updated', onSettings);
     return () => {
       source.close();
     };

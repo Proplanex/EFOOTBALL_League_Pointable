@@ -1,6 +1,10 @@
-import { useState } from 'react';
-import { AlertTriangle, Settings2, Trash2, UserPlus } from 'lucide-react';
-import { apiTournamentRepository } from '../../services/repository';
+import { useMemo, useState } from 'react';
+import { AlertTriangle, CloudUpload, Settings2, Trash2, UserPlus } from 'lucide-react';
+import { apiTournamentRepository, usingSupabaseBackend } from '../../services/repository';
+import {
+  countInlineBase64Photos,
+  migrateInlinePhotosToStorage,
+} from '../../services/supabaseRepository';
 import { HallOfFameManager } from './HallOfFameManager';
 import {
   fromDhakaDatetimeLocal,
@@ -59,6 +63,12 @@ export function AdminSettingsTab({ snapshot, busy, runAction }: AdminSettingsTab
   const [clearTeams, setClearTeams] = useState(true);
   const [nextSeasonLabel, setNextSeasonLabel] = useState('');
   const [resetConfirmText, setResetConfirmText] = useState('');
+
+  // Photo Storage Migration
+  const [migrationProgress, setMigrationProgress] = useState<{ done: number; total: number } | null>(
+    null,
+  );
+  const inlinePhotoCounts = useMemo(() => countInlineBase64Photos(snapshot), [snapshot]);
 
   return (
     <div className="space-y-6">
@@ -306,6 +316,73 @@ export function AdminSettingsTab({ snapshot, busy, runAction }: AdminSettingsTab
 
       {/* Hall of Fame Photo & Archive Manager */}
       <HallOfFameManager snapshot={snapshot} busy={busy} runAction={runAction} />
+
+      {/* Media Storage Migration (Supabase CDN) */}
+      {usingSupabaseBackend && (
+        <section className="glass-panel rounded-2xl border border-[#00F0FF]/25 p-6 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <h2 className="font-display text-xl font-bold text-white flex items-center gap-2">
+                <CloudUpload className="h-5 w-5 text-[#00F0FF]" aria-hidden="true" />
+                Move Existing Photos to Storage
+              </h2>
+              <p className="text-xs text-slate-300 leading-relaxed max-w-2xl">
+                Uploads any photos still stored inside database rows into the{' '}
+                <span className="font-mono-tabular text-[#00F0FF]">pitchpulse-media</span> bucket
+                (folders <span className="font-mono-tabular text-slate-200">players/</span>,{' '}
+                <span className="font-mono-tabular text-slate-200">clubs/</span>, and{' '}
+                <span className="font-mono-tabular text-slate-200">hof/</span> are created
+                automatically) so images are served from Supabase CDN instead of burning database
+                egress. Face-focus framing is preserved.
+              </p>
+            </div>
+            <div className="rounded-lg border border-white/10 bg-[#050811] px-3.5 py-2 text-right font-mono-tabular text-xs">
+              {inlinePhotoCounts.total === 0 ? (
+                <span className="text-emerald-400 font-semibold">All photos in Storage</span>
+              ) : (
+                <span className="text-[#F5B700] font-semibold">
+                  {inlinePhotoCounts.total} database{' '}
+                  {inlinePhotoCounts.total === 1 ? 'photo' : 'photos'} remaining
+                </span>
+              )}
+              {inlinePhotoCounts.total > 0 && (
+                <div className="text-[11px] text-slate-400 mt-0.5">
+                  Teams: {inlinePhotoCounts.teamPhotos} · HoF: {inlinePhotoCounts.hofPhotos}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={busy || inlinePhotoCounts.total === 0}
+              onClick={() =>
+                void runAction(async () => {
+                  setMigrationProgress({ done: 0, total: inlinePhotoCounts.total });
+                  try {
+                    const res = await migrateInlinePhotosToStorage(snapshot, (done, total) => {
+                      setMigrationProgress({ done, total });
+                    });
+                    if (res.failedItems.length > 0) {
+                      return `Moved ${res.migratedPhotos} photos (${res.updatedTeams} teams, ${res.updatedHofEntries} HoF entries). Failed: ${res.failedItems.join('; ')}`;
+                    }
+                    return `Moved ${res.migratedPhotos} photos to pitchpulse-media (${res.updatedTeams} teams, ${res.updatedHofEntries} Hall of Fame entries).`;
+                  } finally {
+                    setMigrationProgress(null);
+                  }
+                })
+              }
+              className="inline-flex items-center gap-2 rounded-lg bg-[#00F0FF] px-5 py-2 text-sm font-semibold text-[#050811] hover:bg-[#4DF5FF] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+            >
+              <CloudUpload className="h-4 w-4" aria-hidden="true" />
+              {migrationProgress
+                ? `Migrating ${migrationProgress.done} / ${migrationProgress.total}...`
+                : 'Migrate Photos to Storage'}
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Danger Zone: Archive & Reset Season Data */}
       <section className="glass-panel rounded-2xl border border-rose-500/35 bg-rose-950/10 p-6 space-y-4">

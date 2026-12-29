@@ -14,7 +14,11 @@ import {
 import { auth, logOut, signInWithGoogle } from './lib/firebase';
 import { getDhakaClockString } from './lib/dhakaTime';
 import { getRegistrationStatus } from './lib/registration';
-import { apiTournamentRepository, usingSupabaseBackend } from './services/repository';
+import {
+  apiTournamentRepository,
+  type SnapshotTable,
+  usingSupabaseBackend,
+} from './services/repository';
 import {
   getInMemoryPortalSession,
   getSupabaseClient,
@@ -65,9 +69,9 @@ export default function App() {
     return () => window.clearInterval(id);
   }, []);
 
-  const fetchSnapshot = useCallback(async () => {
+  const fetchSnapshot = useCallback(async (changedTables?: SnapshotTable[]) => {
     try {
-      const data = await apiTournamentRepository.getSnapshot();
+      const data = await apiTournamentRepository.getSnapshot(changedTables);
       setSnapshot(data);
       setError(null);
     } catch (err) {
@@ -80,8 +84,8 @@ export default function App() {
   // Initial load + realtime subscription
   useEffect(() => {
     void fetchSnapshot();
-    const unsub = apiTournamentRepository.subscribe(() => {
-      void fetchSnapshot();
+    const unsub = apiTournamentRepository.subscribe((tables) => {
+      void fetchSnapshot(tables);
     });
     return () => unsub();
   }, [fetchSnapshot]);
@@ -394,7 +398,7 @@ export default function App() {
                   profile={profile}
                   authLoading={authLoading}
                   onSignIn={handleSignIn}
-                  onRefresh={fetchSnapshot}
+                  onRefresh={() => fetchSnapshot()}
                 />
               )}
               {activeTab === 'admin' && (
@@ -404,7 +408,7 @@ export default function App() {
                   profile={profile}
                   authLoading={authLoading}
                   onSignIn={handleSignIn}
-                  onRefresh={fetchSnapshot}
+                  onRefresh={() => fetchSnapshot()}
                 />
               )}
             </>

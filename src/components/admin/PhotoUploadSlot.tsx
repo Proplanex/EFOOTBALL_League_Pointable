@@ -32,7 +32,9 @@ export function PhotoUploadSlot({
     setProcessing(true);
     try {
       const optimized = await readAndOptimizeImage(file, {
-        maxDimension: portrait ? 960 : 640,
+        maxDimension: portrait ? 720 : 320,
+        maxBytes: portrait ? 180 * 1024 : 70 * 1024,
+        quality: portrait ? 0.8 : 0.82,
       });
       onError('');
       onChange(optimized);
