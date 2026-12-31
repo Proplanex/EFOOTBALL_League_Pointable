@@ -26,6 +26,7 @@ import {
 } from './services/supabaseRepository';
 import { PhotoZoomProvider } from './components/PhotoZoom';
 import { OpeningSplash } from './components/OpeningSplash';
+import { NewYearCelebration } from './components/NewYearCelebration';
 import { AuthModal } from './components/AuthModal';
 import { HomeView } from './components/HomeView';
 import { StandingsView } from './components/StandingsView';
@@ -312,6 +313,7 @@ export default function App() {
 
         {/* Main Content */}
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+          <NewYearCelebration />
           {notice && (
             <div
               role="status"
