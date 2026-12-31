@@ -44,7 +44,12 @@ export function HomeView({ snapshot, teamsById, onNavigate, onOpenKnockout }: Ho
   return (
     <div className="space-y-8 sm:space-y-10">
       {/* Interactive Hero Slideshow */}
-      <HeroSlideshow snapshot={snapshot} teamsById={teamsById} onNavigate={onNavigate} />
+      <HeroSlideshow
+        snapshot={snapshot}
+        teamsById={teamsById}
+        onNavigate={onNavigate}
+        onOpenKnockout={onOpenKnockout}
+      />
 
       {/* Dynamic 4-Stage Showcase Banner (Leader -> Semi-Finals -> Grand Final -> Crowned Champion) */}
       <ShowcaseBanner snapshot={snapshot} teamsById={teamsById} />

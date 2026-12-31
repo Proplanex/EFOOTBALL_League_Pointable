@@ -7,10 +7,12 @@ import {
   Flame,
   Gift,
   History,
+  Swords,
   Trophy,
   UserPlus,
 } from 'lucide-react';
 import { ClubCrest } from './ClubCrest';
+import { KnockoutClashCard } from './KnockoutClashCard';
 import { SmartFaceImage } from './SmartFaceImage';
 import { usePhotoZoom } from './PhotoZoom';
 import { getLeagueProgress, getRegistrationStatus } from '../lib/registration';
@@ -21,6 +23,7 @@ interface HeroSlideshowProps {
   snapshot: TournamentSnapshot;
   teamsById: Map<string, Team>;
   onNavigate: (tab: 'standings' | 'matches' | 'rules' | 'champions' | 'my-team' | 'register') => void;
+  onOpenKnockout?: () => void;
 }
 
 const HERO_STADIUM_IMG = '/src/assets/images/hero_cyber_stadium_1798265463364.jpg';
@@ -70,7 +73,12 @@ const BASE_SLIDE_LABELS = [
   'Top Scorer Team',
 ] as const;
 
-export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshowProps) {
+export function HeroSlideshow({
+  snapshot,
+  teamsById,
+  onNavigate,
+  onOpenKnockout,
+}: HeroSlideshowProps) {
   const { openZoom } = usePhotoZoom();
   const [activeIndex, setActiveIndex] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -171,6 +179,62 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
       .sort((a, b) => b.matchDate.localeCompare(a.matchDate) || b.matchTime.localeCompare(a.matchTime))
       .slice(0, 3);
   }, [snapshot.matches]);
+
+  const sortBySchedule = (a: (typeof snapshot.matches)[number], b: (typeof snapshot.matches)[number]) =>
+    a.matchDate.localeCompare(b.matchDate) ||
+    a.matchTime.localeCompare(b.matchTime) ||
+    a.matchId.localeCompare(b.matchId);
+
+  const qfMatches = useMemo(
+    () => snapshot.matches.filter((m) => m.stage === 'QUARTER_FINAL').sort(sortBySchedule),
+    [snapshot.matches],
+  );
+  const sfMatches = useMemo(
+    () => snapshot.matches.filter((m) => m.stage === 'SEMI_FINAL').sort(sortBySchedule),
+    [snapshot.matches],
+  );
+  const koFinalMatches = useMemo(
+    () =>
+      snapshot.matches
+        .filter(
+          (m) =>
+            m.stage === 'FINAL' ||
+            (Boolean(snapshot.settings.finalMatchId) && m.matchId === snapshot.settings.finalMatchId),
+        )
+        .slice(0, 1),
+    [snapshot.matches, snapshot.settings.finalMatchId],
+  );
+
+  // Automatically preview the 4 Quarter-Final clashes the moment the Group Stage ends
+  // (A1 vs B2, B1 vs A2, C1 vs D2, D1 vs C2) even before official QF matches are generated.
+  const isGroupStageComplete =
+    isGroupMode &&
+    groupStageStats.totalMatches > 0 &&
+    groupStageStats.completedMatches >= groupStageStats.totalMatches;
+
+  const autoQfPairings = useMemo(() => {
+    if (!isGroupStageComplete || qfMatches.length > 0 || groupTables.length !== 4 || advancePerGroup !== 2) {
+      return [];
+    }
+    const [gA, gB, gC, gD] = groupTables;
+    const pairs = [
+      { label: 'QF 1 · A1 vs B2', homeTeam: gA?.standings[0]?.team, awayTeam: gB?.standings[1]?.team },
+      { label: 'QF 2 · B1 vs A2', homeTeam: gB?.standings[0]?.team, awayTeam: gA?.standings[1]?.team },
+      { label: 'QF 3 · C1 vs D2', homeTeam: gC?.standings[0]?.team, awayTeam: gD?.standings[1]?.team },
+      { label: 'QF 4 · D1 vs C2', homeTeam: gD?.standings[0]?.team, awayTeam: gC?.standings[1]?.team },
+    ];
+    return pairs.every((p) => p.homeTeam && p.awayTeam) ? pairs : [];
+  }, [isGroupStageComplete, qfMatches.length, groupTables, advancePerGroup]);
+
+  const knockoutSlideMode: 'FINAL' | 'SEMI_FINAL' | 'QUARTER_FINAL' | null = isLeagueOnly
+    ? null
+    : koFinalMatches.length > 0
+      ? 'FINAL'
+      : sfMatches.length > 0
+        ? 'SEMI_FINAL'
+        : qfMatches.length > 0 || autoQfPairings.length === 4
+          ? 'QUARTER_FINAL'
+          : null;
 
   // Slide 5 Champion logic:
   // 1) If current tournament has a crowned Champion (completed non-tied Final, or completed LEAGUE_ONLY with matches) -> show Current Champion.
@@ -280,7 +344,15 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
   const slideLabels = [
     BASE_SLIDE_LABELS[0],
     BASE_SLIDE_LABELS[1],
-    isGroupMode ? 'Group Leaders' : BASE_SLIDE_LABELS[2],
+    knockoutSlideMode === 'FINAL'
+      ? 'Grand Final'
+      : knockoutSlideMode === 'SEMI_FINAL'
+        ? 'Semi-Finals'
+        : knockoutSlideMode === 'QUARTER_FINAL'
+          ? 'Quarter-Finals'
+          : isGroupMode
+            ? 'Group Leaders'
+            : BASE_SLIDE_LABELS[2],
     BASE_SLIDE_LABELS[3],
     champSlide?.isCurrent ? 'Current Champion' : 'Previous Champion',
   ];
@@ -656,10 +728,113 @@ export function HeroSlideshow({ snapshot, teamsById, onNavigate }: HeroSlideshow
           </div>
         )}
 
-        {/* Slide 2: World Cup Group Leaders or Running Tournament Leader */}
+        {/* Slide 2: Aggressive Knockout Round Showdown -> Group Leaders -> League Leader */}
         {activeIndex === 2 && (
           <div key="slide-2" className="ef-slide-in-ltr grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-            {isGroupMode && groupTables.some((g) => g.standings.length > 0) ? (
+            {knockoutSlideMode ? (
+              <div className="lg:col-span-12 space-y-5">
+                <div className="flex flex-wrap items-end justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-mono-tabular font-bold uppercase tracking-wider">
+                      <Swords className="h-4 w-4 text-[#F5B700] shrink-0" aria-hidden="true" />
+                      <span className="text-[#38BDF8]">Knockout Stage</span>
+                      <span aria-hidden="true" className="text-slate-500">·</span>
+                      <span
+                        className={
+                          knockoutSlideMode === 'SEMI_FINAL' || knockoutSlideMode === 'FINAL'
+                            ? 'text-slate-200 normal-case italic font-medium'
+                            : 'text-[#FB923C]'
+                        }
+                      >
+                        {knockoutSlideMode === 'FINAL'
+                          ? 'Legends are made under final lights.'
+                          : knockoutSlideMode === 'SEMI_FINAL'
+                            ? 'Ninety minutes to earn the right to dream.'
+                            : '4 Matches · Win or Go Home'}
+                      </span>
+                    </div>
+                    <h2 className="font-display italic font-black uppercase tracking-tight text-3xl sm:text-4xl lg:text-[42px] leading-none text-white [text-shadow:0_4px_18px_rgba(0,0,0,0.65)]">
+                      {knockoutSlideMode === 'FINAL' ? (
+                        <>
+                          Grand <span className="text-[#F5B700]">Final</span> Showdown
+                        </>
+                      ) : knockoutSlideMode === 'SEMI_FINAL' ? (
+                        <>
+                          Semi-<span className="text-[#EF4444]">Final</span>{' '}
+                          <span className="text-[#3B82F6]">Round</span>
+                        </>
+                      ) : (
+                        <>
+                          Quarter-<span className="text-[#38BDF8]">Final</span>{' '}
+                          <span className="text-[#FB923C]">Round</span>
+                        </>
+                      )}
+                    </h2>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => (onOpenKnockout ? onOpenKnockout() : onNavigate('matches'))}
+                    className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-[#0284C7] via-[#00F0FF] to-[#F5B700] px-5 py-2.5 text-sm font-black uppercase tracking-wide text-[#050811] hover:brightness-110 transition-all shadow-[0_0_24px_rgba(0,240,255,0.28)] cursor-pointer"
+                  >
+                    <Swords className="h-4 w-4" aria-hidden="true" />
+                    View Knockout Bracket
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+
+                {knockoutSlideMode === 'FINAL' && koFinalMatches[0] && (
+                  <KnockoutClashCard
+                    label="Grand Final"
+                    match={koFinalMatches[0]}
+                    homeTeam={teamsById.get(koFinalMatches[0].homeTeamId)}
+                    awayTeam={teamsById.get(koFinalMatches[0].awayTeamId)}
+                    seasonLabel={snapshot.settings.seasonLabel}
+                    variant="final"
+                  />
+                )}
+
+                {knockoutSlideMode === 'SEMI_FINAL' && (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    {sfMatches.slice(0, 2).map((m, idx) => (
+                      <KnockoutClashCard
+                        key={m.matchId}
+                        label={`Semi-Final ${idx + 1}`}
+                        match={m}
+                        homeTeam={teamsById.get(m.homeTeamId)}
+                        awayTeam={teamsById.get(m.awayTeamId)}
+                        variant="featured"
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {knockoutSlideMode === 'QUARTER_FINAL' && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    {qfMatches.length > 0
+                      ? qfMatches.slice(0, 4).map((m, idx) => (
+                          <KnockoutClashCard
+                            key={m.matchId}
+                            label={`Quarter-Final ${idx + 1}`}
+                            match={m}
+                            homeTeam={teamsById.get(m.homeTeamId)}
+                            awayTeam={teamsById.get(m.awayTeamId)}
+                            variant="compact"
+                          />
+                        ))
+                      : autoQfPairings.map((pair) => (
+                          <KnockoutClashCard
+                            key={pair.label}
+                            label={pair.label}
+                            homeTeam={pair.homeTeam}
+                            awayTeam={pair.awayTeam}
+                            variant="compact"
+                          />
+                        ))}
+                  </div>
+                )}
+              </div>
+            ) : isGroupMode && groupTables.some((g) => g.standings.length > 0) ? (
               <div className="lg:col-span-12 space-y-5">
                 <div className="flex flex-wrap items-end justify-between gap-4">
                   <div className="space-y-1">

@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { Crown, Flame, Swords, Trophy, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Crown, Flame, Swords, Trophy } from 'lucide-react';
+import { ChampionBannerCard } from './ChampionBannerCard';
+import { FireworksCanvas } from './FireworksCanvas';
 import { ClubCrest } from './ClubCrest';
 import { SmartFaceImage } from './SmartFaceImage';
 import { usePhotoZoom } from './PhotoZoom';
@@ -141,180 +144,146 @@ export function ShowcaseBanner({ snapshot, teamsById }: ShowcaseBannerProps) {
 
     return (
       <>
-        <section className="relative overflow-hidden rounded-2xl border border-[#F5B700]/60 bg-gradient-to-r from-[#261B02] via-[#13131A] to-[#0B1120] p-6 sm:p-7 shadow-[0_0_40px_-14px_rgba(245,183,0,0.45)] space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-6">
-            <div className="flex items-center gap-4 min-w-0">
-              <div className="relative shrink-0">
-                {champPlayerPhoto ? (
-                  <button
-                    type="button"
-                    onClick={() => openZoom(champPlayerPhoto, `Champion · ${champPlayer} (${champClub})`)}
-                    className="block h-16 w-16 sm:h-20 sm:w-20 rounded-xl overflow-hidden border-2 border-[#F5B700]/75 bg-[#050811] cursor-pointer"
-                  >
-                    <SmartFaceImage
-                      src={champPlayerPhoto}
-                      alt={champPlayer}
+        <section className="glass-panel rounded-2xl border border-[#F5B700]/55 bg-gradient-to-r from-[#1E1705]/90 via-[#0B1120]/95 to-[#081523]/95 p-5 sm:p-7 flex flex-wrap items-center justify-between gap-6 shadow-[0_0_38px_-14px_rgba(245,183,0,0.4)]">
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="relative shrink-0">
+              {champPlayerPhoto ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    openZoom(champPlayerPhoto, `Champion · ${champPlayer} (${champClub})`)
+                  }
+                  className="block h-16 w-16 sm:h-20 sm:w-20 rounded-2xl overflow-hidden border-2 border-[#F5B700] bg-[#050811] shadow-[0_0_24px_-6px_rgba(245,183,0,0.5)] cursor-pointer"
+                >
+                  <SmartFaceImage
+                    src={champPlayerPhoto}
+                    alt={champPlayer || champClub}
+                    referrerPolicy="no-referrer"
+                    targetY={0.45}
+                    maxZoom={1.1}
+                    className="h-full w-full object-cover"
+                  />
+                </button>
+              ) : champTeam ? (
+                <ClubCrest team={champTeam} size="lg" />
+              ) : (
+                <div className="h-16 w-16 rounded-2xl border-2 border-[#F5B700]/60 bg-[#050811] flex items-center justify-center">
+                  <Crown className="h-8 w-8 text-[#F5B700]" aria-hidden="true" />
+                </div>
+              )}
+              {champPlayerPhoto && (champClubPhoto || champTeam) && (
+                <div className="absolute -bottom-1.5 -right-1.5 h-7 w-7 rounded-md overflow-hidden border border-[#F5B700] bg-[#050811] flex items-center justify-center shadow-md">
+                  {champClubPhoto ? (
+                    <img
+                      src={champClubPhoto}
+                      alt={`${champClub} logo`}
                       referrerPolicy="no-referrer"
-                      targetY={0.45}
-                      maxZoom={1}
-                      className="h-full w-full object-cover hover:scale-105 transition-transform"
+                      className="h-full w-full object-cover"
                     />
-                  </button>
-                ) : champTeam ? (
-                  <button
-                    type="button"
-                    onClick={() => champClubPhoto && openZoom(champClubPhoto, `${champClub} Crest`)}
-                    className={champClubPhoto ? 'cursor-pointer block' : 'block'}
-                  >
-                    <ClubCrest team={champTeam} size="lg" />
-                  </button>
-                ) : (
-                  <div className="h-16 w-16 rounded-xl bg-[#F5B700]/15 border border-[#F5B700]/40 flex items-center justify-center">
-                    <Crown className="h-8 w-8 text-[#F5B700]" aria-hidden="true" />
-                  </div>
-                )}
-                {champClubPhoto && champPlayerPhoto && (
-                  <button
-                    type="button"
-                    onClick={() => openZoom(champClubPhoto, `${champClub} Crest`)}
-                    className="absolute -bottom-1.5 -right-1.5 h-7 w-7 rounded-md overflow-hidden border border-[#F5B700]/80 bg-[#050811] shadow cursor-pointer"
-                    title={`${champClub} logo`}
-                  >
-                    <img src={champClubPhoto} alt={`${champClub} logo`} referrerPolicy="no-referrer" className="h-full w-full object-cover" />
-                  </button>
-                )}
-              </div>
-
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-[#F5B700] flex items-center gap-1.5">
-                  <Trophy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  {bannerLabel}
-                </p>
-                <h2 className="font-display text-2xl sm:text-4xl font-bold text-white truncate">
-                  {champClub}
-                </h2>
-                <p className="text-sm text-slate-300 truncate">Manager: {champPlayer}</p>
-              </div>
+                  ) : champTeam ? (
+                    <ClubCrest team={champTeam} size="sm" />
+                  ) : null}
+                </div>
+              )}
             </div>
-
-            <div className="flex flex-col sm:items-end gap-1 shrink-0">
-              <p className="text-xs text-slate-400">Championship Result</p>
-              <p className="font-mono-tabular text-base sm:text-lg font-bold text-[#F5B700] whitespace-nowrap">
-                {scoreText}
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#F5B700] flex items-center gap-1.5">
+                <Trophy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                {bannerLabel}
               </p>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-white truncate">
+                {champClub}
+              </h2>
+              {champPlayer && (
+                <p className="text-sm text-slate-300 truncate">{champPlayer}</p>
+              )}
+              {scoreText && (
+                <p className="mt-1 font-mono-tabular text-xs font-semibold text-[#00F0FF] truncate">
+                  {scoreText}
+                </p>
+              )}
             </div>
           </div>
 
           {runnerClub && (
-            <div className="pt-4 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="relative shrink-0">
-                  {runnerPlayerPhoto ? (
-                    <button
-                      type="button"
-                      onClick={() => openZoom(runnerPlayerPhoto, `Runner-Up · ${runnerPlayer} (${runnerClub})`)}
-                      className="block h-11 w-11 rounded-lg overflow-hidden border border-[#00F0FF]/50 bg-[#050811] cursor-pointer"
-                    >
-                      <SmartFaceImage src={runnerPlayerPhoto} alt={runnerPlayer} referrerPolicy="no-referrer" targetY={0.45} maxZoom={1} className="h-full w-full object-cover" />
-                    </button>
-                  ) : (
-                    <div className="h-11 w-11 rounded-lg bg-white/[0.04] border border-white/10 flex items-center justify-center text-[11px] font-display font-bold text-slate-400">
-                      2nd
-                    </div>
-                  )}
-                  {runnerClubPhoto && (
-                    <button
-                      type="button"
-                      onClick={() => openZoom(runnerClubPhoto, `${runnerClub} Crest`)}
-                      className="absolute -bottom-1 -right-1 h-5 w-5 rounded overflow-hidden border border-[#00F0FF]/70 bg-[#050811] cursor-pointer"
-                      title={`${runnerClub} logo`}
-                    >
-                      <img src={runnerClubPhoto} alt={`${runnerClub} logo`} referrerPolicy="no-referrer" className="h-full w-full object-cover" />
-                    </button>
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[11px] text-slate-400">Runner-Up</p>
-                  <p className="text-sm font-semibold text-white truncate">
-                    {runnerClub}
-                    {runnerPlayer ? <span className="font-normal text-slate-300"> · {runnerPlayer}</span> : null}
-                  </p>
-                </div>
+            <div className="flex items-center gap-3 rounded-xl border border-[#00F0FF]/25 bg-[#050811]/70 px-4 py-2.5 min-w-0">
+              {runnerPlayerPhoto ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    openZoom(runnerPlayerPhoto, `Runner-Up · ${runnerPlayer} (${runnerClub})`)
+                  }
+                  className="h-11 w-11 rounded-xl overflow-hidden border border-[#00F0FF]/55 bg-[#050811] shrink-0 cursor-pointer"
+                >
+                  <SmartFaceImage
+                    src={runnerPlayerPhoto}
+                    alt={runnerPlayer || runnerClub}
+                    referrerPolicy="no-referrer"
+                    targetY={0.45}
+                    maxZoom={1}
+                    className="h-full w-full object-cover"
+                  />
+                </button>
+              ) : null}
+              <div className="min-w-0">
+                <p className="text-[10px] font-mono-tabular uppercase tracking-wider text-[#00F0FF]">
+                  Runner-Up
+                </p>
+                <p className="text-sm font-bold text-white truncate">{runnerClub}</p>
+                {runnerPlayer && (
+                  <p className="text-[11px] text-slate-400 truncate">{runnerPlayer}</p>
+                )}
               </div>
             </div>
           )}
         </section>
 
-        {/* Celebration Popup (only when current season final just finished) */}
-        {!dismissedPopup && finalDone && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
-            onClick={() => setDismissedPopup(true)}
-          >
+        {/* Celebration Popup with Champion Banner artwork & animated fireworks */}
+        {!dismissedPopup &&
+          (finalDone || Boolean(leagueChampion)) &&
+          typeof document !== 'undefined' &&
+          createPortal(
             <div
-              className="relative w-full max-w-sm rounded-2xl border-2 border-[#F5B700] bg-gradient-to-b from-[#1E1705] to-[#0B1120] p-7 text-center space-y-4 shadow-[0_0_50px_rgba(245,183,0,0.35)]"
-              onClick={(e) => e.stopPropagation()}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Official Tournament Champion Celebration"
+              className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-6"
+              onClick={() => setDismissedPopup(true)}
             >
-              <button
-                onClick={() => setDismissedPopup(true)}
-                aria-label="Close champion popup"
-                className="absolute top-3 right-3 h-8 w-8 rounded-full bg-white/10 text-white flex items-center justify-center hover:bg-white/20 cursor-pointer"
+              <FireworksCanvas variant="champion" />
+              <div
+                className="relative z-10 w-full max-w-4xl"
+                onClick={(e) => e.stopPropagation()}
               >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-              <p className="text-xs font-semibold tracking-wider text-[#F5B700]">
-                Official Tournament Champion
-              </p>
-              <div className="flex justify-center">
-                <div className="relative inline-block">
-                  {champPlayerPhoto ? (
-                    <button
-                      type="button"
-                      onClick={() => openZoom(champPlayerPhoto, `Champion · ${champPlayer} (${champClub})`)}
-                      className="block h-28 w-28 sm:h-32 sm:w-32 rounded-2xl overflow-hidden border-2 border-[#F5B700] bg-[#050811] shadow-[0_0_28px_-6px_rgba(245,183,0,0.5)] cursor-pointer"
-                    >
-                      <SmartFaceImage
-                        src={champPlayerPhoto}
-                        alt={champPlayer || `${champClub} champion`}
-                        referrerPolicy="no-referrer"
-                        targetY={0.45}
-                        maxZoom={1.15}
-                        className="h-full w-full object-cover hover:scale-105 transition-transform"
-                      />
-                    </button>
-                  ) : champTeam ? (
-                    <ClubCrest team={champTeam} size="lg" />
-                  ) : (
-                    <Crown className="h-12 w-12 text-[#F5B700]" aria-hidden="true" />
-                  )}
-                  {champPlayerPhoto && (champClubPhoto || champTeam) && (
-                    <div className="absolute -bottom-2 -right-2 h-10 w-10 rounded-lg overflow-hidden border-2 border-[#F5B700] bg-[#050811] shadow-lg flex items-center justify-center">
-                      {champClubPhoto ? (
-                        <img
-                          src={champClubPhoto}
-                          alt={`${champClub} logo`}
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover"
-                        />
-                      ) : champTeam ? (
-                        <ClubCrest team={champTeam} size="sm" />
-                      ) : null}
-                    </div>
-                  )}
-                </div>
+                <ChampionBannerCard
+                  clubName={champClub}
+                  playerName={champPlayer}
+                  playerPhotoUrl={champPlayerPhoto}
+                  clubPhotoUrl={champClubPhoto}
+                  team={champTeam}
+                  scoreText={scoreText}
+                  seasonLabel={
+                    isArchivedFallback
+                      ? latestArchived?.seasonLabel
+                      : snapshot.settings.seasonLabel
+                  }
+                  bannerLabel={bannerLabel}
+                  runnerUp={
+                    runnerClub
+                      ? {
+                          clubName: runnerClub,
+                          playerName: runnerPlayer,
+                          playerPhotoUrl: runnerPlayerPhoto,
+                          clubPhotoUrl: runnerClubPhoto,
+                        }
+                      : null
+                  }
+                  onClose={() => setDismissedPopup(true)}
+                />
               </div>
-              <div>
-                <h3 className="font-display text-3xl font-bold text-[#F5B700]">{champClub}</h3>
-                <p className="text-sm text-slate-200 mt-0.5">{champPlayer}</p>
-              </div>
-              <div className="rounded-lg bg-[#050811]/70 border border-[#00F0FF]/30 px-4 py-2 font-mono-tabular text-sm text-[#00F0FF]">
-                {scoreText}
-              </div>
-            </div>
-          </div>
-        )}
+            </div>,
+            document.body,
+          )}
       </>
     );
   }
@@ -418,7 +387,7 @@ export function ShowcaseBanner({ snapshot, teamsById }: ShowcaseBannerProps) {
 
     return (
       <section className="glass-panel rounded-2xl border border-[#00F0FF]/35 p-5 sm:p-6 space-y-4">
-        <div className="flex items-center justify-between text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="font-semibold text-[#00F0FF] flex items-center gap-1.5">
             <Swords className="h-4 w-4" aria-hidden="true" />
             Knockout Stage · Semi-Finals
@@ -439,7 +408,7 @@ export function ShowcaseBanner({ snapshot, teamsById }: ShowcaseBannerProps) {
     const roundMatches = (qfMatches.length > 0 ? qfMatches : r16Matches).slice(0, 4);
     return (
       <section className="glass-panel rounded-2xl border border-[#00F0FF]/35 p-5 sm:p-6 space-y-4">
-        <div className="flex items-center justify-between text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="font-semibold text-[#00F0FF] flex items-center gap-1.5">
             <Swords className="h-4 w-4" aria-hidden="true" />
             World Cup Knockout · {activeRoundLabel}
